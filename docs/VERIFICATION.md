@@ -1,3 +1,17 @@
+# Hardware extension verification — 2026-11-24
+
+25 ноября добавлены hardware read endpoints для delivery board, диагностики и pairing progress. Повторный полный Maven verify на выделенной PostgreSQL 17.12 прошёл 96 тестов без ошибок или пропусков. Playwright с соседним React и программным Gateway подтвердил путь YES через реальный STOMP и ARRIVED через Device API.
+
+Выполнен полный `.\scripts\verify-hardware.ps1 -JdkHome 'C:\Program Files\Java\jdk-21.0.12.1'` (Maven wrapper, отдельный native PostgreSQL 17.12). Результат: **BUILD SUCCESS, 94 tests, 0 failures/errors/skipped**: 35 unit (17 HardwareRulesTest + 18 прежних), 41 HardwareIT, 16 BackendIT, 2 ProductionIT. Собран executable `target/ordering-1.0.0-SNAPSHOT.jar`; проверено наличие hardware classes, V3 и актуальной JSON Schema внутри JAR.
+
+Docker daemon недоступен; использован отдельный marked loopback cluster `.local/hardware-test-pg:55439`. На финальный run созданы три новые БД с prefix `hw_20261124161709_9054fb_`, данные сохранены, существующие БД не удалялись. Никакая production DB не менялась. Reports: target/surefire-reports и target/failsafe-reports; dev OpenAPI snapshot: target/hardware-openapi.json.
+
+Проверены enrollment/replay/expiry, machine auth, rotation/revoke, RBAC, authoritative mapping, concurrent commands/polls/bindings, fencing, late ACK/ARRIVED, serial epoch change, uncertain recovery, bounded read-only retry, typed STOP, delivery/pickup, button dedup/TTL, exact WS ownership, JWT expiry и SEND prohibition. Restart закрывает/создаёт Spring context над той же PostgreSQL, persisted command не reissued. JSON schema fields/enums и OpenAPI schemas проверены тестами. Прежняя регрессия orders/QR/staff/menu/stop-list/STOMP прошла; migration assertion дополнен V3.
+
+Дополнительно проверены конкурентный обмен одного pairing code (один 200, один 409) и broadcast в 24 одновременно живых authenticated WS connections. Это функциональная проверка fanout, без нагрузочного benchmark/latency SLA. Не выполнялись physical Arduino/COM/motor/E-stop validation, настоящий React/Gateway end-to-end, hard power-loss/chaos и penetration tests. Текущий Gateway minimal heartbeat требует расширения; frontend требует binding integration. Это описано в HARDWARE_PROTOCOL. Deployment/ingress не выполнялся. Матрица: [HARDWARE_TESTING.md](HARDWARE_TESTING.md).
+
+Ниже сохранён предыдущий отчёт базового backend; его старые количества тестов относятся к состоянию до hardware extension.
+
 # Проверка реализации
 
 Дата: 19 октября 2026, Asia/Omsk. Feature branch: feature/restaurant-backend-mvp. Main не изменялась.

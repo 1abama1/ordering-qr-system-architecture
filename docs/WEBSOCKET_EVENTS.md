@@ -50,3 +50,11 @@ MENU_CHANGED имеет те же поля и отправляется при с
 6. При локальном merge использовать eventId для дедупликации и version для защиты от старого события. Простой рекомендуемый MVP-клиент использует события как invalidation, затем refetch.
 
 WebSocket не является журналом заказов и не обеспечивает exactly-once delivery.
+
+## Hardware topics
+
+К существующим menu/kitchen destinations добавлены `/topic/hardware/status` (ADMIN/KITCHEN) и `/topic/hardware/control/{controlSessionId}` (только exact bound authenticated WS session с живой lease). Форматы прежних событий сохранены. Клиентский SEND по-прежнему запрещён.
+
+CONNECT может объявить canonical UUID `browserClientInstanceId`; backend связывает его с реальным server WS session ID. REST создаёт binding, затем клиент подписывается на control topic и renew lease каждые 10 секунд. Чужая вкладка того же staff не получает input. JWT/lease/ownership/subscription повторно проверяются на outbound; expired input не replay после reconnect.
+
+Точные envelopes, примеры, nullable fields и последовательность React: [HARDWARE_EVENTS.md](HARDWARE_EVENTS.md). Snapshots через REST authoritative; кнопки ephemeral.

@@ -24,6 +24,7 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET with at least 32 random characters}
       QR_SECRET: ${QR_SECRET:?Set QR_SECRET with at least 32 random characters}
+      DEVICE_JWT_SECRET: ${DEVICE_JWT_SECRET:?Set independent DEVICE_JWT_SECRET with at least 32 random characters}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?Set exact ALLOWED_ORIGINS}
       GUEST_MENU_URL: ${GUEST_MENU_URL:?Set GUEST_MENU_URL}
       BOOTSTRAP_ADMIN_USERNAME: ${BOOTSTRAP_ADMIN_USERNAME:-}

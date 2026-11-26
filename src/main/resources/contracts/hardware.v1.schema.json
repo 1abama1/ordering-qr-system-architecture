@@ -1,0 +1,1662 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:dastor:hardware.v1",
+  "title": "DASTOR hardware.v1 messages",
+  "description": "Select an individual message using #/$defs/<name>. Domain, ownership, freshness and state-transition checks also apply; see docs/HARDWARE_PROTOCOL.md.",
+  "$defs": {
+    "ConveyorState": {
+      "type": "string",
+      "enum": [
+        "DISCONNECTED",
+        "INITIALIZING",
+        "READY",
+        "MOVING",
+        "ARRIVED",
+        "FAULT",
+        "E_STOP",
+        "NEEDS_INSPECTION"
+      ]
+    },
+    "Action": {
+      "type": "string",
+      "enum": [
+        "MOVE_TO_TABLE",
+        "REQUEST_STOP",
+        "REQUEST_STATUS"
+      ]
+    },
+    "CommandState": {
+      "type": "string",
+      "enum": [
+        "QUEUED",
+        "LEASED",
+        "DISPATCHED",
+        "ACKNOWLEDGED",
+        "MOVING",
+        "ARRIVED",
+        "SUCCEEDED",
+        "FAILED",
+        "CANCELLED",
+        "EXPIRED",
+        "NEEDS_INSPECTION"
+      ]
+    },
+    "DeliveryState": {
+      "type": "string",
+      "enum": [
+        "QUEUED",
+        "DISPATCHED",
+        "MOVING",
+        "ARRIVED",
+        "PICKED_UP",
+        "FAILED",
+        "CANCELLED",
+        "NEEDS_INSPECTION"
+      ]
+    },
+    "Button": {
+      "type": "string",
+      "enum": [
+        "UP",
+        "DOWN",
+        "LEFT",
+        "RIGHT",
+        "YES",
+        "NO"
+      ]
+    },
+    "Edge": {
+      "type": "string",
+      "enum": [
+        "PRESS",
+        "RELEASE"
+      ]
+    },
+    "EventKind": {
+      "type": "string",
+      "enum": [
+        "RECEIVED",
+        "SENT",
+        "ACKNOWLEDGED",
+        "MOVING",
+        "ARRIVED",
+        "FAULT",
+        "NEEDS_INSPECTION",
+        "REJECTED",
+        "STATUS",
+        "STOPPED"
+      ]
+    },
+    "PairingRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "deviceId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "PairingResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pairingId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "pairingCode": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{24}$"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "pairingId",
+        "pairingCode",
+        "expiresAt"
+      ]
+    },
+    "Enroll": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "contract": {
+          "const": "hardware.v1"
+        },
+        "pairingCode": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9-]{6,64}$"
+        }
+      },
+      "required": [
+        "contract",
+        "pairingCode"
+      ]
+    },
+    "Enrolled": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "contract": {
+          "const": "hardware.v1"
+        },
+        "deviceId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "deviceSecret": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "required": [
+        "contract",
+        "deviceId",
+        "deviceSecret"
+      ]
+    },
+    "Authenticate": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "contract": {
+          "const": "hardware.v1"
+        },
+        "deviceId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "deviceSecret": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 512
+        }
+      },
+      "required": [
+        "contract",
+        "deviceId",
+        "deviceSecret"
+      ]
+    },
+    "DeviceToken": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "contract": {
+          "const": "hardware.v1"
+        },
+        "accessToken": {
+          "type": "string"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "scopes": {
+          "const": [
+            "hardware.v1"
+          ]
+        }
+      },
+      "required": [
+        "contract",
+        "accessToken",
+        "expiresAt",
+        "scopes"
+      ]
+    },
+    "Mapping": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tableNumber": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "station": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6
+        }
+      },
+      "required": [
+        "tableNumber",
+        "station"
+      ]
+    },
+    "Mappings": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mappings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Mapping"
+          },
+          "minItems": 6,
+          "maxItems": 6
+        }
+      },
+      "required": [
+        "mappings"
+      ]
+    },
+    "DeviceConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "contract": {
+          "const": "hardware.v1"
+        },
+        "deviceId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "stationMapping": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 6
+          },
+          "minItems": 6,
+          "maxItems": 6,
+          "uniqueItems": true
+        },
+        "browserSessionId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "browserSessionExpiresAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "contract",
+        "deviceId",
+        "stationMapping",
+        "browserSessionId",
+        "browserSessionExpiresAt"
+      ]
+    },
+    "Heartbeat": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "contract": {
+          "const": "hardware.v1"
+        },
+        "deviceId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "state": {
+          "$ref": "#/$defs/ConveyorState"
+        },
+        "paused": {
+          "type": "boolean"
+        },
+        "simulation": {
+          "const": false
+        },
+        "serialConnected": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "arduinoDetected": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "firmwareVersion": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 32
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "protocolVersion": {
+          "anyOf": [
+            {
+              "const": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "safe": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "currentPosition": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 6
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "activeCommandId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "buttonControllerOnline": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "faultCode": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Z0-9_]{1,64}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "capabilities": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Z0-9_]{1,32}$"
+              },
+              "maxItems": 16
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "supportedActions": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "MOVE_TO",
+                  "STOP",
+                  "STATUS"
+                ]
+              },
+              "maxItems": 3
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "contract",
+        "sessionId",
+        "state",
+        "paused",
+        "simulation"
+      ]
+    },
+    "Telemetry": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "contract": {
+          "const": "hardware.v1"
+        },
+        "deviceId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/ConveyorState"
+        },
+        "simulation": {
+          "const": false
+        }
+      },
+      "required": [
+        "contract",
+        "state",
+        "simulation"
+      ]
+    },
+    "DeviceView": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "deviceId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "name": {
+          "type": "string"
+        },
+        "connectionStatus": {
+          "type": "string",
+          "enum": [
+            "ONLINE",
+            "STALE",
+            "OFFLINE",
+            "REVOKED"
+          ]
+        },
+        "lastSeenAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "serialEpoch": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "connectionGeneration": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "conveyorState": {
+          "$ref": "#/$defs/ConveyorState"
+        },
+        "serialConnected": {
+          "type": "boolean"
+        },
+        "arduinoDetected": {
+          "type": "boolean"
+        },
+        "firmwareVersion": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "protocolVersion": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "firmwareCompatible": {
+          "type": "boolean"
+        },
+        "conveyorReady": {
+          "type": "boolean"
+        },
+        "safeToAcceptCommands": {
+          "type": "boolean"
+        },
+        "currentPosition": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 6
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "activeCommandId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "buttonControllerOnline": {
+          "type": "boolean"
+        },
+        "paused": {
+          "type": "boolean"
+        },
+        "faultCode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "supportedActions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "needsInspection": {
+          "type": "boolean"
+        },
+        "revoked": {
+          "type": "boolean"
+        },
+        "credentialVersion": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "mappings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Mapping"
+          }
+        },
+        "buttonAccepted": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "buttonDropped": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "deviceId",
+        "name",
+        "connectionStatus",
+        "lastSeenAt",
+        "serialEpoch",
+        "connectionGeneration",
+        "conveyorState",
+        "serialConnected",
+        "arduinoDetected",
+        "firmwareVersion",
+        "protocolVersion",
+        "firmwareCompatible",
+        "conveyorReady",
+        "safeToAcceptCommands",
+        "currentPosition",
+        "activeCommandId",
+        "buttonControllerOnline",
+        "paused",
+        "faultCode",
+        "capabilities",
+        "supportedActions",
+        "needsInspection",
+        "revoked",
+        "credentialVersion",
+        "mappings",
+        "buttonAccepted",
+        "buttonDropped",
+        "updatedAt"
+      ]
+    },
+    "CreateCommand": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "orderId": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "action": {
+          "$ref": "#/$defs/Action"
+        },
+        "idempotencyKey": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "deviceId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "action",
+        "idempotencyKey"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "MOVE_TO_TABLE"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "orderId"
+            ],
+            "properties": {
+              "orderId": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          },
+          "else": {
+            "required": [
+              "deviceId"
+            ],
+            "properties": {
+              "deviceId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "orderId": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "CommandView": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "commandId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "deviceId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "orderId": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "action": {
+          "$ref": "#/$defs/Action"
+        },
+        "targetStation": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 6
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/CommandState"
+        },
+        "idempotencyKey": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "issuedAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "fencingVersion": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "serialAckAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "startedAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "finishedAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "errorCode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "errorMessage": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "inspectionResolvedAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "commandId",
+        "deviceId",
+        "orderId",
+        "action",
+        "targetStation",
+        "status",
+        "idempotencyKey",
+        "createdAt",
+        "issuedAt",
+        "expiresAt",
+        "attempt",
+        "fencingVersion",
+        "serialAckAt",
+        "startedAt",
+        "finishedAt",
+        "errorCode",
+        "errorMessage",
+        "inspectionResolvedAt",
+        "version"
+      ]
+    },
+    "LeasedCommand": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "contract": {
+          "const": "hardware.v1"
+        },
+        "commandId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "deviceId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "MOVE_TO",
+            "STOP",
+            "STATUS"
+          ]
+        },
+        "targetStation": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 6
+        },
+        "orderId": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "issuedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "leaseToken": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "version": {
+          "const": 1
+        }
+      },
+      "required": [
+        "contract",
+        "commandId",
+        "deviceId",
+        "action",
+        "targetStation",
+        "orderId",
+        "issuedAt",
+        "expiresAt",
+        "leaseToken",
+        "attempt",
+        "version"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "MOVE_TO"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "targetStation": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 6
+              },
+              "orderId": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "targetStation": {
+                "const": 0
+              },
+              "orderId": {
+                "const": 0
+              }
+            }
+          }
+        }
+      ]
+    },
+    "Ack": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "contract": {
+          "const": "hardware.v1"
+        },
+        "leaseToken": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "version": {
+          "const": 1
+        }
+      },
+      "required": [
+        "contract",
+        "leaseToken",
+        "version"
+      ]
+    },
+    "CommandEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "contract": {
+          "const": "hardware.v1"
+        },
+        "eventId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "commandId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "version": {
+          "const": 1
+        },
+        "kind": {
+          "$ref": "#/$defs/EventKind"
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "station": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 6
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "errorCode": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[A-Z0-9_]{1,64}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "contract",
+        "eventId",
+        "commandId",
+        "version",
+        "kind",
+        "occurredAt"
+      ]
+    },
+    "ButtonEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "contract": {
+          "const": "hardware.v1"
+        },
+        "eventId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "deviceId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "button": {
+          "$ref": "#/$defs/Button"
+        },
+        "edge": {
+          "$ref": "#/$defs/Edge"
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "browserSessionId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "simulation": {
+          "const": false
+        }
+      },
+      "required": [
+        "contract",
+        "eventId",
+        "sessionId",
+        "seq",
+        "button",
+        "edge",
+        "occurredAt",
+        "expiresAt",
+        "simulation"
+      ]
+    },
+    "CreateControlSession": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "deviceId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "browserClientInstanceId": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "required": [
+        "deviceId",
+        "browserClientInstanceId"
+      ]
+    },
+    "ControlSession": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "controlSessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "deviceId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "staffUserId": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "browserClientInstanceId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "boundWebSocketSessionId": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "lastRenewedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "controlSessionId",
+        "deviceId",
+        "staffUserId",
+        "browserClientInstanceId",
+        "boundWebSocketSessionId",
+        "createdAt",
+        "expiresAt",
+        "lastRenewedAt"
+      ]
+    },
+    "Confirmation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "confirmed": {
+          "const": true
+        }
+      },
+      "required": [
+        "confirmed"
+      ]
+    },
+    "DeliveryView": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "deliveryId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "orderId": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "deviceId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "commandId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "state": {
+          "$ref": "#/$defs/DeliveryState"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "arrivedAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pickedUpAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "inspectionResolvedAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "deliveryId",
+        "orderId",
+        "deviceId",
+        "commandId",
+        "attempt",
+        "state",
+        "createdAt",
+        "updatedAt",
+        "arrivedAt",
+        "pickedUpAt",
+        "inspectionResolvedAt"
+      ]
+    },
+    "InputPayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "controlSessionId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "serialEpoch": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "button": {
+          "$ref": "#/$defs/Button"
+        },
+        "edge": {
+          "$ref": "#/$defs/Edge"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "controlSessionId",
+        "serialEpoch",
+        "seq",
+        "button",
+        "edge",
+        "expiresAt"
+      ]
+    },
+    "DeliveryBoardOrder": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "orderId": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "tableNumber": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "completedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "delivery": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DeliveryView"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "orderId",
+        "tableNumber",
+        "completedAt",
+        "delivery"
+      ]
+    },
+    "PairingProgress": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "deviceId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "completed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "deviceId",
+        "expiresAt",
+        "completed"
+      ]
+    },
+    "Diagnostics": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "controllerStaff": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "controllerExpiresAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "audit": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "$ref": "#/$defs/AuditEntry"
+          }
+        }
+      },
+      "required": [
+        "controllerStaff",
+        "controllerExpiresAt",
+        "audit"
+      ]
+    },
+    "AuditEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "actorType": {
+          "type": "string"
+        },
+        "actorId": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string"
+        },
+        "commandId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid"
+        },
+        "detail": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "occurredAt",
+        "actorType",
+        "actorId",
+        "action",
+        "commandId",
+        "detail"
+      ]
+    },
+    "StatusPayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ConveyorState"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "activeCommandId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "faultCode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "commandStatus": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CommandState"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "state",
+        "updatedAt",
+        "activeCommandId",
+        "faultCode",
+        "commandStatus"
+      ]
+    },
+    "HardwareEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "eventId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "DEVICE_STATUS",
+            "COMMAND_STATUS",
+            "BUTTON_INPUT"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "deviceId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "protocolVersion": {
+          "const": 1
+        },
+        "payload": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/InputPayload"
+            },
+            {
+              "$ref": "#/$defs/StatusPayload"
+            }
+          ]
+        }
+      },
+      "required": [
+        "eventId",
+        "type",
+        "occurredAt",
+        "deviceId",
+        "protocolVersion",
+        "payload"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "BUTTON_INPUT"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/InputPayload"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "payload": {
+                "$ref": "#/$defs/StatusPayload"
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -24,6 +24,9 @@ spring:
   jackson:
     deserialization:
       fail-on-unknown-properties: true
+      accept-float-as-int: false
+    parser:
+      strict-duplicate-detection: true
   mvc:
     problemdetails:
       enabled: true
@@ -48,6 +51,11 @@ management:
   endpoints.web.exposure.include: health,info
   endpoint.health.show-details: never
 app:
+  hardware:
+    jwt-secret: ${DEVICE_JWT_SECRET}
+    offline-seconds: 15
+    control-seconds: 30
+    button-ttl-millis: 1500
   jwt-secret: ${JWT_SECRET}
   qr-secret: ${QR_SECRET}
   jwt-ttl-minutes: 15

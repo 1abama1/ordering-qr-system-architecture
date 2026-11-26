@@ -1,5 +1,7 @@
 # Архитектура и данные
 
+Hardware extension: новый feature `com.restaurant.ordering.hardware` работает в той же application и PostgreSQL transaction manager. V3 добавляет durable commands, delivery attempts и bindings; OrderService и старые статусы сохранены. Queue использует row/advisory locks, partial unique indexes и SKIP LOCKED. MOVE после lease не replay. Подробности границ, блокировок, recovery и bounded polling: [HARDWARE_ARCHITECTURE.md](HARDWARE_ARCHITECTURE.md); единый контракт: [HARDWARE_PROTOCOL.md](HARDWARE_PROTOCOL.md). Один backend instance остаётся обязательным из-за локального STOMP registry.
+
 Модульный монолит в com.restaurant.ordering. Controllers принимают DTO и вызывают services; services управляют транзакциями и бизнес-правилами, repositories работают с JPA/PostgreSQL. Сущности не возвращаются в HTTP и STOMP.
 
 ```text

@@ -13,7 +13,8 @@ public class OpenApiConfig {
     @Bean OpenAPI openAPI() {
         return new OpenAPI().info(new Info().title("Restaurant QR Ordering API").version("1.0")
             .description("KGS restaurant ordering. Public QR ordering; staff JWT for KDS and management. Unknown JSON fields are rejected. WebSocket contracts: docs/WEBSOCKET_EVENTS.md."))
-            .components(new Components().addSecuritySchemes("bearerAuth", new SecurityScheme().type(SecurityScheme.Type.HTTP).scheme("bearer").bearerFormat("JWT")));
+            .components(new Components().addSecuritySchemes("bearerAuth", new SecurityScheme().type(SecurityScheme.Type.HTTP).scheme("bearer").bearerFormat("JWT"))
+                .addSecuritySchemes("deviceBearerAuth",new SecurityScheme().type(SecurityScheme.Type.HTTP).scheme("bearer").bearerFormat("Device JWT: ordering-device")));
     }
     @Bean OpenApiCustomizer commonErrors() {
         return api -> api.getPaths().values().forEach(path -> path.readOperations().forEach(operation ->

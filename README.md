@@ -4,7 +4,7 @@ Spring Boot 3.5.16 / Java 21, PostgreSQL 17, Flyway, JWT, native WebSocket/STOMP
 
 ## Быстрый запуск
 
-Требуются Docker Engine/Compose. Скопируйте `.env.example` в `.env`. Заполните DB_PASSWORD, независимые JWT_SECRET и QR_SECRET (минимум 32 случайных символа каждый), BOOTSTRAP_ADMIN_USERNAME и BOOTSTRAP_ADMIN_PASSWORD (12+ символов, максимум 72 UTF-8 байта).
+Требуются Docker Engine/Compose. Скопируйте `.env.example` в `.env`. Заполните DB_PASSWORD, независимые JWT_SECRET, QR_SECRET и DEVICE_JWT_SECRET (минимум 32 случайных символа каждый), BOOTSTRAP_ADMIN_USERNAME и BOOTSTRAP_ADMIN_PASSWORD (12+ символов, максимум 72 UTF-8 байта).
 
 PowerShell: безопасная генерация значения секрета:
 
@@ -29,7 +29,7 @@ Backend доступен через Nginx на [localhost:8080](http://localhost
 
 ```powershell
 docker compose -f compose.yml -f compose.local.yml up -d postgres
-# Задайте DB_PASSWORD, JWT_SECRET, QR_SECRET, BOOTSTRAP_ADMIN_USERNAME,
+# Задайте DB_PASSWORD, JWT_SECRET, QR_SECRET, DEVICE_JWT_SECRET, BOOTSTRAP_ADMIN_USERNAME,
 # BOOTSTRAP_ADMIN_PASSWORD в окружении текущего процесса.
 $env:SPRING_PROFILES_ACTIVE = 'dev'
 .\mvnw.cmd spring-boot:run
@@ -72,3 +72,15 @@ Smoke script использует администратора из локаль
 - [Настройки и production](docs/OPERATIONS.md)
 - [Аудит исходного проекта](docs/AUDIT.md)
 - [Задачи команды](docs/TEAM_TASKS.md)
+- [Hardware architecture](docs/HARDWARE_ARCHITECTURE.md)
+- [Hardware REST API](docs/HARDWARE_API.md), [hardware.v1 protocol](docs/HARDWARE_PROTOCOL.md)
+- [Hardware events / React binding](docs/HARDWARE_EVENTS.md)
+- [Hardware security](docs/HARDWARE_SECURITY.md), [runbook](docs/HARDWARE_RUNBOOK.md), [testing](docs/HARDWARE_TESTING.md)
+
+## Hardware module
+
+Добавлен `com.restaurant.ordering.hardware`: отдельные device credentials/JWT, pairing/rotation/revoke, heartbeat observations, PostgreSQL command queue, отдельные delivery attempts и ephemeral buttons в одну фактически bound STOMP session. Kitchen COMPLETED сохраняет прежний смысл; ARRIVED/PICKED_UP — отдельная delivery model. MOVE получает target только из authoritative order/table mapping, не повторяется автоматически после lease и блокируется при неопределённом исходе.
+
+Production hardware API требует HTTPS. Prod доверяет forwarded headers только private Docker proxy из 172.16/12; для другой ingress сети настройте точный trusted range и закройте direct backend port. Новый DEVICE_JWT_SECRET обязателен и отличается от staff/QR keys.
+
+Текущий соседний Gateway требует расширить heartbeat реальными serial/firmware/sensor observations; React — добавить CONNECT browser UUID, control lease и подписку. Сокращённый heartbeat принимается, но не разрешает движение. Точный wire contract и ограничения совместимости: [HARDWARE_PROTOCOL.md](docs/HARDWARE_PROTOCOL.md). Физический motor/Arduino и действующий frontend этим backend изменением не проверены.

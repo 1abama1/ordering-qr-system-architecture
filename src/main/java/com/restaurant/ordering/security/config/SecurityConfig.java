@@ -47,6 +47,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.PATCH, "/api/menu/*/availability", "/api/menu/*/toggle").hasAnyRole("ADMIN", "KITCHEN")
                 .requestMatchers("/api/staff/tables/**", "/api/staff/users", "/api/menu/**", "/api/categories/**").hasRole("ADMIN")
                 .requestMatchers("/api/orders/**", "/api/staff/menu", "/api/staff/auth/me").hasAnyRole("ADMIN", "KITCHEN")
+                .requestMatchers("/api/hardware/**").hasAnyRole("ADMIN", "KITCHEN")
                 .anyRequest().denyAll())
             .oauth2ResourceServer(o -> o.jwt(j -> j.jwtAuthenticationConverter(authentication))
                 .authenticationEntryPoint((r,s,e) -> problems.write(s, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Authentication required or token invalid", r)))

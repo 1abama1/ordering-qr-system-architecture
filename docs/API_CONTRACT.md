@@ -142,3 +142,11 @@ Validation дополнительно содержит errors: `[{"field":"items
 | active/status публичные | Нужен staff Bearer JWT |
 | Double, LocalDateTime | BigDecimal, ISO UTC timestamps |
 | Неограниченные active orders | Ограниченные страницы page/size |
+
+## Hardware extension — hardware.v1
+
+Все прежние Order/QR/menu/staff пути и значения PENDING/COOKING/COMPLETED сохраняются. Новые staff пути `/api/hardware/**` требуют ADMIN/KITCHEN; pairing, mappings, inspection и revoke требуют ADMIN. `/api/device/**` использует независимые machine JWT, не staff roles. Только POST enroll/token публичны.
+
+Полный список endpoints, DTO, response statuses и error codes: [HARDWARE_API.md](HARDWARE_API.md). Единые типы для Rust/TypeScript: [hardware.v1 JSON Schema](../src/main/resources/contracts/hardware.v1.schema.json), dev OpenAPI `HardwareV1*` schemas. Production hardware требует HTTPS, request body <=32 KiB, unknown/duplicate JSON keys запрещены. DEVICE_JWT_SECRET обязателен.
+
+Для доставки frontend передаёт orderId/action/idempotencyKey; backend читает authoritative order table и определяет targetStation. Raw serial/manual target fields не принимаются. Delivery state хранится отдельно от kitchen order status. STOMP остаётся server-to-client hint: mutations только REST, SEND запрещён. См. [HARDWARE_EVENTS.md](HARDWARE_EVENTS.md).

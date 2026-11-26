@@ -206,7 +206,7 @@ class BackendIT {
         assertThat(http.exchange("/api/orders",HttpMethod.OPTIONS,new HttpEntity<>(headers),String.class).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
     }
     @Test void migrationsConstraintsDemoIdempotencyAndBoundedKdsQueries() throws Exception {
-        assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where success",Integer.class)).isEqualTo(2);
+        assertThat(jdbc.queryForList("select version from flyway_schema_history where success order by installed_rank",String.class)).containsExactly("1","2","3");
         long menuCount = menu.count(), tableCount = tables.count(), categoryCount = categories.count();
         demoSeeder.run();
         assertThat(menu.count()).isEqualTo(menuCount); assertThat(tables.count()).isEqualTo(tableCount); assertThat(categories.count()).isEqualTo(categoryCount);

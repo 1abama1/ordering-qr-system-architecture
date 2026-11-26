@@ -5,6 +5,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.context.*;
 import static org.assertj.core.api.Assertions.*;
@@ -12,11 +15,14 @@ import static org.assertj.core.api.Assertions.*;
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles({"dev","prod"})
 class ProductionIT {
+    private static final String FRONTEND_ORIGIN = "https://menu-qr-system.vercel.app";
+
     @DynamicPropertySource static void properties(DynamicPropertyRegistry r) {
         TestDatabase.configure(r,"ordering_production");
         r.add("app.jwt-secret",() -> "prod-integration-jwt-secret-with-32-bytes");
         r.add("app.qr-secret",() -> "prod-integration-qr-secret-with-32-bytes");
         r.add("app.demo.enabled",() -> true);
+        r.add("app.allowed-origins",() -> FRONTEND_ORIGIN);
     }
     @Autowired TestRestTemplate http;
     @Autowired MenuItemRepository menu;
@@ -28,5 +34,22 @@ class ProductionIT {
     @Test void swaggerIsDisabledInProduction() {
         assertThat(http.getForEntity("/v3/api-docs",String.class).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
         assertThat(http.getForEntity("/swagger-ui/index.html",String.class).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+    }
+
+    @Test void ngrokHeaderIsAllowedInStaffPreflightOnlyForConfiguredOrigins() {
+        var headers = new HttpHeaders();
+        headers.setOrigin(FRONTEND_ORIGIN);
+        headers.setAccessControlRequestMethod(HttpMethod.GET);
+        headers.setAccessControlRequestHeaders(java.util.List.of("authorization", "ngrok-skip-browser-warning"));
+
+        var response = http.exchange("/api/staff/auth/me", HttpMethod.OPTIONS, new HttpEntity<>(headers), String.class);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getHeaders().getAccessControlAllowOrigin()).isEqualTo(FRONTEND_ORIGIN);
+        assertThat(response.getHeaders().getAccessControlAllowHeaders())
+            .contains("authorization", "ngrok-skip-browser-warning");
+
+        headers.setOrigin("https://unlisted.example");
+        var rejected = http.exchange("/api/staff/auth/me", HttpMethod.OPTIONS, new HttpEntity<>(headers), String.class);
+        assertThat(rejected.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
     }
 }

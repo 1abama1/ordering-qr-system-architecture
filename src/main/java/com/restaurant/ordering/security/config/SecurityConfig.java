@@ -1,8 +1,10 @@
 package com.restaurant.ordering.security.config;
 import com.restaurant.ordering.common.api.Problems;
 import com.restaurant.ordering.common.config.AppProperties;
+import com.restaurant.ordering.hardware.security.HardwareStaffTransportPolicy;
 import com.restaurant.ordering.security.service.StaffJwtAuthentication;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.*;
 import org.springframework.http.*;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -15,6 +17,7 @@ import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.*;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.cors.*;
+import org.springframework.web.filter.CorsFilter;
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -41,8 +44,17 @@ public class SecurityConfig {
         var source = new UrlBasedCorsConfigurationSource(); source.registerCorsConfiguration("/**", config); return source;
     }
     @Bean
-    SecurityFilterChain apiSecurity(HttpSecurity http, Problems problems, StaffJwtAuthentication authentication) throws Exception {
+    FilterRegistrationBean<HardwareStaffTransportPolicy> hardwareStaffPolicyRegistration(HardwareStaffTransportPolicy policy) {
+        var registration = new FilterRegistrationBean<>(policy);
+        registration.setEnabled(false);
+        return registration;
+    }
+
+    @Bean
+    SecurityFilterChain apiSecurity(HttpSecurity http, Problems problems, StaffJwtAuthentication authentication,
+                                    HardwareStaffTransportPolicy hardwarePolicy) throws Exception {
         http.csrf(c -> c.disable()).cors(c -> {}).sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            .addFilterAfter(hardwarePolicy, CorsFilter.class)
             .authorizeHttpRequests(a -> a
                 .requestMatchers(HttpMethod.GET, "/api/menu", "/api/categories", "/api/tables/resolve", "/ws", "/actuator/health", "/actuator/health/**", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/orders", "/api/staff/auth/login").permitAll()

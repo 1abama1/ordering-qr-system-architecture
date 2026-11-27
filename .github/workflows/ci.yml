@@ -17,6 +17,8 @@ jobs:
         run: |
           chmod +x mvnw
           ./mvnw -B clean verify
+      - name: Verify production ingress through Nginx
+        run: python3 scripts/verify-ngrok-ingress.py
       - name: Check packaged application
         run: |
           test -s target/ordering-1.0.0-SNAPSHOT.jar

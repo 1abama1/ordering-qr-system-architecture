@@ -5,8 +5,6 @@ import com.restaurant.ordering.common.api.Problems;
 import jakarta.servlet.*;
 import jakarta.servlet.http.*;
 
-import org.springframework.core.Ordered;
-import org.springframework.core.annotation.Order;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
 import org.springframework.http.HttpStatus;
@@ -15,9 +13,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 
-/** Staff hardware mutations and one-time enrollment codes require the same TLS boundary. */
+/** Requires TLS for staff hardware requests in production. */
 @Component
-@Order(Ordered.HIGHEST_PRECEDENCE + 20)
 public class HardwareStaffTransportPolicy extends OncePerRequestFilter {
     private final Problems problems;
     private final boolean production;

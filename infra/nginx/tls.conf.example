@@ -11,4 +11,4 @@ server {
 # ssl_protocols TLSv1.2 TLSv1.3;
 # add_header Strict-Transport-Security "max-age=31536000" always;
 # Publish 443:443 in a deployment-specific Compose override.
-# The existing proxy_set_header X-Forwarded-Proto $scheme then forwards https.
+# The upstream_scheme map forwards Nginx's own https scheme for a TLS connection.

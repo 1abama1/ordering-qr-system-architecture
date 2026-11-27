@@ -35,24 +35,41 @@ services:
     restart: unless-stopped
     stop_grace_period: 30s
     mem_limit: 768m
-    networks: [internal]
+    networks: [internal, proxy]
   nginx:
     image: nginx:1.28-alpine
     ports:
-      - "${HTTP_PORT:-8080}:80"
+      - "127.0.0.1:${HTTP_PORT:-8080}:80"
     volumes:
       - ./infra/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on:
       backend:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost/actuator/health"]
+      test: ["CMD", "wget", "-O", "/dev/null", "http://127.0.0.1/actuator/health"]
       interval: 10s
       timeout: 3s
       retries: 5
     restart: unless-stopped
-    networks: [internal]
+    networks:
+      ingress:
+        ipv4_address: 172.30.254.2
+        gw_priority: 1
+      proxy:
+        ipv4_address: 172.30.254.10
 volumes:
   postgres-data:
 networks:
   internal:
+  ingress:
+    ipam:
+      config:
+        - subnet: 172.30.254.0/29
+          ip_range: 172.30.254.4/30
+  proxy:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.254.8/29
+          # Keep the fixed Nginx address outside the dynamic allocation pool.
+          ip_range: 172.30.254.12/30

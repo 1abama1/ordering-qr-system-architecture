@@ -12,7 +12,7 @@
 | GUEST_MENU_URL | Полный HTTP(S) URL страницы меню без query/fragment |
 | APP_PROFILE | Для Compose: dev или prod; default prod |
 | SPRING_PROFILES_ACTIVE | Для Maven: dev/prod |
-| HTTP_PORT | Публичный Nginx порт, default 8080 |
+| HTTP_PORT | Loopback-порт Nginx на Docker-хосте, default 8080 |
 | SERVER_PORT | Для запуска Java на хосте, default 8080 |
 | BOOTSTRAP_ADMIN_USERNAME/PASSWORD | Первичное provisioning ADMIN; убрать после создания |
 
@@ -22,9 +22,65 @@ JWT_SECRET и QR_SECRET храните независимо и постоянн�
 
 ## Reverse proxy и TLS
 
-Compose публикует только Nginx. Backend/PostgreSQL доступны внутренней Docker-сети. Не публикуйте backend порт напрямую при prod native forwarded headers. Tomcat доверяет X-Forwarded-* только источникам из private Docker диапазона 172.16/12; для иной сети задайте точный server.tomcat.remoteip.internal-proxies. Nginx перезаписывает X-Forwarded-For, X-Forwarded-Proto и correlation ID, не доверяя клиентским значениям.
+Compose публикует Nginx на `127.0.0.1` Docker-хоста. Используйте Docker Engine 28+ со стандартной bridge-изоляцией и Docker Compose 2.33.1+. Публикация направляет трафик на выделенный интерфейс Nginx `172.30.254.2` в сети `ingress`; локальные процессы Docker-хоста с доступом к этому порту входят в границу доверия. Держите в сети `ingress` только Nginx и агент ngrok, если агент работает в Docker. Nginx берёт последнее значение `X-Forwarded-Proto` только на этом интерфейсе. На остальных интерфейсах он использует схему своего соединения. Nginx пересоздаёт `X-Forwarded-For` и идентификатор корреляции.
 
-Локальный Compose использует HTTP. Перед реальным размещением настройте TLS/домен/сертификаты по infra/nginx/tls.conf.example, HTTPS GUEST_MENU_URL и ALLOWED_ORIGINS. При внешнем TLS ingress завершайте доверие к forwarded headers на контролируемой границе и настройте Nginx для вашей схемы; не принимайте произвольный X-Forwarded-Proto от интернета.
+Backend и PostgreSQL остаются без опубликованных портов в основной конфигурации. Nginx подключается к backend по закрытой сети `proxy` с адреса `172.30.254.10`. В prod Tomcat принимает forwarded-заголовки только от этого адреса. При конфликте подсетей согласованно измените IPAM и адреса сервисов в Compose, адрес ingress в Nginx и адрес proxy в `application-prod.yml`. Для прямого TLS на Nginx используйте отдельную конфигурацию размещения из `infra/nginx/tls.conf.example`.
+
+### Выкладка за ngrok
+
+Сохраните существующие значения секретов и production-базу. В действующем `.env` должны быть `APP_PROFILE=prod`, точный origin `https://menu-qr-system.vercel.app` в `ALLOWED_ORIGINS` и `GUEST_MENU_URL=https://menu-qr-system.vercel.app/menu`.
+
+```sh
+docker compose config --quiet
+docker compose build backend
+docker compose up -d --wait --wait-timeout 180 backend nginx
+docker compose exec -T nginx nginx -t
+docker compose port nginx 80
+```
+
+Для агента на Docker-хосте upstream должен совпадать с результатом последней команды. При стандартном порте запустите агент с уже настроенными учётными данными.
+
+```sh
+ngrok http http://127.0.0.1:8080 --url https://tables-zipfile-galleria.ngrok-free.dev
+```
+
+Для существующего агента в Docker снимите публикацию Nginx через override и подключите контейнер агента к сети стека `restaurant-ordering_ingress`. Укажите upstream `http://nginx:80`. Для Compose-проекта с другим именем используйте соответствующий префикс сети.
+
+```yaml
+# compose.ngrok-container.yml
+services:
+  nginx:
+    ports: !reset []
+```
+
+Передайте `-f compose.yml -f compose.ngrok-container.yml` в команды `config`, `build`, `up` и `exec` выше. Для уже созданного контейнера агента подключение выглядит так.
+
+```sh
+docker network connect restaurant-ordering_ingress <ngrok-container>
+```
+
+Если агент управляется отдельным Compose-проектом, объявите `restaurant-ordering_ingress` внешней сетью в его конфигурации.
+
+### Проверка публичного адреса
+
+```sh
+BASE=https://tables-zipfile-galleria.ngrok-free.dev
+ORIGIN=https://menu-qr-system.vercel.app
+for route in devices:GET pairings:POST; do
+  curl -si -X OPTIONS "${BASE}/api/hardware/${route%:*}" \
+    -H "Origin: ${ORIGIN}" -H "Access-Control-Request-Method: ${route#*:}" \
+    -H 'Access-Control-Request-Headers: authorization, content-type, ngrok-skip-browser-warning, idempotency-key, x-correlation-id' \
+    -H 'ngrok-skip-browser-warning: 1'
+done
+curl -si "${BASE}/api/hardware/devices" -H "Origin: ${ORIGIN}" -H 'ngrok-skip-browser-warning: 1'
+curl -si http://127.0.0.1:8080/api/hardware/devices
+curl -si --http1.1 --max-time 5 "${BASE}/ws" \
+  -H "Origin: ${ORIGIN}" -H 'ngrok-skip-browser-warning: 1' \
+  -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' \
+  -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' -H 'Sec-WebSocket-Protocol: v12.stomp'
+```
+
+Ожидаемые результаты по порядку — `200` или `204` с точным origin и всеми запрошенными CORS headers, `401 UNAUTHORIZED` без JWT, `426 TLS_REQUIRED` на loopback HTTP и `101 Switching Protocols` для WebSocket. После `101` curl может завершиться по таймауту, поскольку соединение остаётся открытым. Loopback-проверка относится к размещению с агентом на хосте. Для создания pairing и тестового устройства используйте изолированный прогон ниже.
 
 Nginx access log исключает query string, Authorization и body. Backend не логирует QR/JWT/пароли. Не включайте HTTP body/STOMP debug logging на production.
 
@@ -63,6 +119,12 @@ $env:IT_DB_PASSWORD = '<test password>'
 
 Новый обязательный environment key DEVICE_JWT_SECRET должен отличаться от JWT_SECRET/QR_SECRET. Compose передаёт его backend. V3 additive migration не меняет V1/V2 или kitchen statuses.
 
-Production hardware routes требуют secure request. Prod использует native forwarded headers с доверенным private Docker range 172.16/12. Для другой TLS ingress сети настройте точный trusted proxy range и закройте direct backend port. HTTP получает 426 TLS_REQUIRED. Само включение prod не создаёт сертификат или ingress.
+Production hardware routes требуют secure request. Настоящий staff CORS preflight обрабатывается до TLS-проверки и аутентификации. Обычные HTTP-запросы к staff hardware и Device API получают `426 TLS_REQUIRED`.
+
+Изолированный регрессионный прогон использует Docker, Python 3 и OpenSSL. Он собирает backend, поднимает временный TLS edge перед Nginx и проверяет CORS, доверенные и недоверенные forwarded-заголовки, pairing, enrollment, device token, config, heartbeat и WebSocket. Стенд использует отдельный Compose project и временную PostgreSQL в tmpfs. Запускайте его на Docker Engine, где тестовые подсети свободны.
+
+```sh
+python3 scripts/verify-ngrok-ingress.py
+```
 
 Pairing, mapping, leases, безопасная inspection, rotation/revoke, metrics, retention и recovery: [HARDWARE_RUNBOOK.md](HARDWARE_RUNBOOK.md). Отдельный Windows native test cluster: [HARDWARE_TESTING.md](HARDWARE_TESTING.md). Не подтверждайте inspection без физической проверки.

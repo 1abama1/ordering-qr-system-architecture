@@ -52,4 +52,37 @@ class ProductionIT {
         var rejected = http.exchange("/api/staff/auth/me", HttpMethod.OPTIONS, new HttpEntity<>(headers), String.class);
         assertThat(rejected.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
     }
+
+    @Test void hardwarePreflightRunsBeforeTransportAndAuthentication() {
+        var headers = new HttpHeaders();
+        headers.setOrigin(FRONTEND_ORIGIN);
+        headers.setAccessControlRequestMethod(HttpMethod.POST);
+        headers.setAccessControlRequestHeaders(java.util.List.of(
+            "authorization", "content-type", "ngrok-skip-browser-warning", "idempotency-key", "x-correlation-id"));
+
+        var response = http.exchange("/api/hardware/pairings", HttpMethod.OPTIONS, new HttpEntity<>(headers), String.class);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getHeaders().getAccessControlAllowOrigin()).isEqualTo(FRONTEND_ORIGIN);
+        assertThat(response.getHeaders().getAccessControlAllowMethods()).contains(HttpMethod.POST);
+        assertThat(response.getHeaders().getAccessControlAllowHeaders())
+            .containsExactlyInAnyOrderElementsOf(headers.getAccessControlRequestHeaders());
+
+        headers.setOrigin("https://unlisted.example");
+        var rejected = http.exchange("/api/hardware/pairings", HttpMethod.OPTIONS, new HttpEntity<>(headers), String.class);
+        assertThat(rejected.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(rejected.getHeaders().getAccessControlAllowOrigin()).isNull();
+    }
+
+    @Test void untrustedForwardedProtoDoesNotDisableProductionTlsChecks() {
+        var headers = new HttpHeaders();
+        headers.set("X-Forwarded-Proto", "https");
+        for (var method : java.util.List.of(HttpMethod.GET, HttpMethod.POST, HttpMethod.PUT, HttpMethod.DELETE, HttpMethod.OPTIONS)) {
+            var response = http.exchange("/api/hardware/devices", method, new HttpEntity<>(headers), String.class);
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UPGRADE_REQUIRED);
+            assertThat(response.getBody()).contains("TLS_REQUIRED");
+        }
+        var device = http.exchange("/api/device/config", HttpMethod.GET, new HttpEntity<>(headers), String.class);
+        assertThat(device.getStatusCode()).isEqualTo(HttpStatus.UPGRADE_REQUIRED);
+        assertThat(device.getBody()).contains("TLS_REQUIRED");
+    }
 }

@@ -24,6 +24,8 @@ public final class CommandTransitions {
             return current == CommandState.MOVING ? current : CommandState.ACKNOWLEDGED;
         if (action == Action.MOVE_TO_TABLE) {
             if (event == EventKind.MOVING) return CommandState.MOVING;
+            if (event == EventKind.TIMED_DONE && current == CommandState.MOVING)
+                return CommandState.TIMED_DONE;
             if (event == EventKind.ARRIVED) return CommandState.ARRIVED;
         } else if (action == Action.REQUEST_STATUS && event == EventKind.STATUS
                 || action == Action.REQUEST_STOP && event == EventKind.STOPPED)

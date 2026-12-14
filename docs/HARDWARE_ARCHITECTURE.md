@@ -7,7 +7,7 @@ flowchart LR
   React[React staff UI] -->|staff JWT / REST| Backend[Spring Boot hardware]
   Backend -->|transactions / locks| PG[(PostgreSQL)]
   Gateway[Tauri Gateway] -->|device JWT / heartbeat / long poll| Backend
-  Gateway -->|typed serial protocol| Arduino[Arduino + sensors]
+  Gateway -->|typed serial protocol| Arduino[Arduino Uno + L298N]
   Arduino --> Conveyor[Conveyor]
   Arduino -->|six buttons| Gateway
   Backend -->|STOMP hint| React
@@ -42,7 +42,7 @@ Queue хранит lease verifier, serial epoch, fencing counter, attempts, time
 
 ## Доставка и восстановление
 
-Command и delivery — разные модели. Delivery attempt создаётся вместе с MOVE. После ARRIVED нужен отдельный staff `confirmed=true` pickup. При inspection исторический результат остаётся `NEEDS_INSPECTION`; записывается `inspectionResolvedAt`, а не выдуманный ARRIVED. Повторная попытка после разрешённой неуспешной доставки имеет новый command ID/key и следующий attempt. Повтор после ARRIVED/PICKED_UP запрещён.
+Command и delivery — разные модели. Delivery attempt создаётся вместе с MOVE. TIMED_CONVEYOR резервирует устройство и заказ до подтверждения прибытия после TIMED_DONE. После ARRIVED нужен отдельный staff `confirmed=true` pickup. При inspection исторический результат остаётся `NEEDS_INSPECTION`; записывается `inspectionResolvedAt`, а не выдуманный ARRIVED. Повторная попытка после разрешённой неуспешной доставки имеет новый command ID/key и следующий attempt. Повтор после ARRIVED/PICKED_UP запрещён.
 
 PostgreSQL — источник истины. После backend restart LEASED/DISPATCHED не возвращаются в очередь; expiry переводит неопределённое движение в inspection. Browser bindings после restart перестают действовать, поскольку фактических WS sessions больше нет. React перечитывает REST snapshots и создаёт новую binding.
 

@@ -82,6 +82,8 @@ public class HardwareRepository {
                         (Integer) r.getObject("protocol_version"),
                         r.getBoolean("reported_safe"),
                         (Integer) r.getObject("current_position"),
+                        (Integer) r.getObject("estimated_position"),
+                        r.getBoolean("home_confirmed"),
                         r.getObject("active_command_id", UUID.class),
                         r.getBoolean("button_controller_online"),
                         r.getBoolean("paused"),

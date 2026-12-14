@@ -35,7 +35,7 @@ public class CommandService {
     private final MeterRegistry metrics;
     private final Clock clock;
     private static final String UNRESOLVED =
-            "(status IN ('QUEUED','LEASED','DISPATCHED','ACKNOWLEDGED','MOVING') OR (status='NEEDS_INSPECTION' AND inspection_resolved_at IS NULL))";
+            "(status IN ('QUEUED','LEASED','DISPATCHED','ACKNOWLEDGED','MOVING','TIMED_DONE') OR (status='NEEDS_INSPECTION' AND inspection_resolved_at IS NULL))";
 
     @Transactional
     public CommandView create(CreateCommand request, String username) {
@@ -120,11 +120,14 @@ public class CommandService {
                                         """
                     SELECT d.id FROM hardware_devices d JOIN hardware_station_mappings m ON m.device_id=d.id
                     WHERE m.table_id=? AND d.revoked_at IS NULL AND d.last_seen_at>? AND d.serial_connected AND d.arduino_detected
-                    AND d.reported_safe AND d.current_position IS NOT NULL AND d.active_command_id IS NULL AND NOT d.paused
+                    AND d.reported_safe AND d.fault_code IS NULL AND
+                    (CASE WHEN d.capabilities @> '["TIMED_CONVEYOR"]'::jsonb
+                        THEN d.home_confirmed AND d.conveyor_state='READY' AND d.current_position IS NULL AND d.estimated_position IS NULL
+                        ELSE d.current_position IS NOT NULL END) AND d.active_command_id IS NULL AND NOT d.paused
                     AND NOT d.motion_blocked AND d.conveyor_state IN ('READY','ARRIVED') AND d.protocol_version=1
                     AND d.firmware_version ~ '^1[.]0[.][0-9]+$' AND d.capabilities @> '["CONVEYOR"]'::jsonb
                     AND NOT EXISTS(SELECT 1 FROM hardware_commands c WHERE c.device_id=d.id AND c.action='MOVE_TO_TABLE'
-                        AND (c.status IN ('QUEUED','LEASED','DISPATCHED','ACKNOWLEDGED','MOVING') OR(c.status='NEEDS_INSPECTION' AND c.inspection_resolved_at IS NULL)))
+                        AND (c.status IN ('QUEUED','LEASED','DISPATCHED','ACKNOWLEDGED','MOVING','TIMED_DONE') OR(c.status='NEEDS_INSPECTION' AND c.inspection_resolved_at IS NULL)))
                     ORDER BY d.id LIMIT 1 FOR UPDATE OF d SKIP LOCKED
                     """,
                                         (r, n) -> r.getObject(1, UUID.class),
@@ -192,7 +195,7 @@ public class CommandService {
         repository
                 .sql()
                 .update(
-                        "INSERT INTO hardware_commands(id,device_id,order_id,action,target_station,status,idempotency_key,fingerprint,created_by,created_at,expires_at) VALUES(?,?,?,?,?,'QUEUED',?,?,?,?,?)",
+                        "INSERT INTO hardware_commands(id,device_id,order_id,action,target_station,status,idempotency_key,fingerprint,created_by,created_at,expires_at,timed_mode) VALUES(?,?,?,?,?,'QUEUED',?,?,?,?,?,?)",
                         id,
                         device.id(),
                         orderId,
@@ -202,7 +205,8 @@ public class CommandService {
                         fingerprint,
                         staff,
                         now,
-                        now.plusSeconds(60));
+                        now.plusSeconds(60),
+                        device.timed());
         if (orderId != null) {
             int attempt =
                     repository
@@ -249,6 +253,11 @@ public class CommandService {
                 "No available mapped device meets serial, firmware and readiness requirements");
     }
 
+    private boolean timed(UUID command) {
+        return Boolean.TRUE.equals(repository.sql().queryForObject(
+                "SELECT timed_mode FROM hardware_commands WHERE id=?", Boolean.class, command));
+    }
+
     private void requireOnline(HardwareDevice d) {
         if (d.revokedAt() != null)
             throw ApiException.conflict("DEVICE_REVOKED", "Device is revoked");
@@ -271,7 +280,7 @@ public class CommandService {
         if (!d.ready(clock.instant(), properties.getOfflineSeconds()))
             throw ApiException.conflict(
                     "DEVICE_NOT_READY",
-                    "Serial, sensors, firmware, safe state and unpaused intake are required");
+                    "Serial, verified start, firmware, safe state and unpaused intake are required");
     }
 
     @Transactional(readOnly = true)
@@ -309,6 +318,10 @@ public class CommandService {
         if (pending.isEmpty()) return Optional.empty();
         var command = pending.getFirst();
         if (command.action() == Action.MOVE_TO_TABLE) {
+            if (timed(command.commandId()) != device.timed()) {
+                transition(command, CommandState.CANCELLED, "POSITION_MODE_CHANGED");
+                return Optional.empty();
+            }
             requireReady(device);
             if (repository
                             .sql()
@@ -389,12 +402,17 @@ public class CommandService {
         if (command.status() == CommandState.DISPATCHED
                 || command.status() == CommandState.ACKNOWLEDGED
                 || command.status() == CommandState.MOVING
+                || command.status() == CommandState.TIMED_DONE
                 || command.status() == CommandState.ARRIVED
                 || command.status() == CommandState.SUCCEEDED) return;
         if (command.status() != CommandState.LEASED)
             throw ApiException.conflict(
                     "INVALID_COMMAND_TRANSITION", "Only the current lease can be acknowledged");
-        if (command.action() == Action.MOVE_TO_TABLE) requireReady(device);
+        if (command.action() == Action.MOVE_TO_TABLE) {
+            requireReady(device);
+            if (timed(id) != device.timed())
+                throw ApiException.conflict("DEVICE_NOT_READY", "Positioning mode changed");
+        }
         transition(command, CommandState.DISPATCHED, null);
         repository.audit(
                 "DEVICE",
@@ -437,6 +455,10 @@ public class CommandService {
                 || command.issuedAt() != null
                         && event.occurredAt().isBefore(command.issuedAt().minusSeconds(2)))
             throw ApiException.badRequest("INVALID_REQUEST", "Invalid event timestamp");
+        if ((event.kind() == EventKind.ARRIVED && timed(id))
+                || (event.kind() == EventKind.TIMED_DONE && (!timed(id) || event.station() == null)))
+            throw ApiException.conflict("INVALID_COMMAND_TRANSITION",
+                    "Timed delivery requires a matching timer result and staff confirmation");
         if (command.action() == Action.MOVE_TO_TABLE
                 && event.station() != null
                 && !event.station().equals(command.targetStation()))
@@ -455,6 +477,8 @@ public class CommandService {
                 command = repository.command(id, false);
             }
         }
+        if (event.kind() == EventKind.MOVING && command.status() == CommandState.DISPATCHED && timed(id))
+            throw ApiException.conflict("INVALID_COMMAND_TRANSITION", "Timed motion requires serial ACK first");
         CommandState next =
                 CommandTransitions.apply(command.status(), command.action(), event.kind());
         boolean applied = next != command.status();
@@ -505,10 +529,17 @@ public class CommandService {
                         code,
                         code == null ? null : "Hardware command requires review",
                         command.commandId());
+        if (next == CommandState.TIMED_DONE)
+            repository.sql().update("""
+                UPDATE hardware_devices SET home_confirmed=false, reported_safe=false,
+                conveyor_state='TIMED_DONE', estimated_position=?, active_command_id=NULL,
+                updated_at=?, version=version+1 WHERE id=?
+                """, command.targetStation(), now, command.deviceId());
         String delivery =
                 switch (next) {
                     case DISPATCHED, ACKNOWLEDGED -> "DISPATCHED";
                     case MOVING -> "MOVING";
+                    case TIMED_DONE -> "TIMED_DONE";
                     case ARRIVED -> "ARRIVED";
                     case FAILED, EXPIRED -> "FAILED";
                     case CANCELLED -> "CANCELLED";

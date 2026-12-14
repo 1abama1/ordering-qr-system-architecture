@@ -16,7 +16,7 @@ public class DeliveryBoard {
 
     public enum View {
         READY("t.is_active AND (d.id IS NULL OR d.status IN ('FAILED','CANCELLED') OR (d.status='NEEDS_INSPECTION' AND d.inspection_resolved_at IS NOT NULL))"),
-        ACTIVE("d.status IN ('QUEUED','DISPATCHED','MOVING') OR (d.status='NEEDS_INSPECTION' AND d.inspection_resolved_at IS NULL)"),
+        ACTIVE("d.status IN ('QUEUED','DISPATCHED','MOVING','TIMED_DONE') OR (d.status='NEEDS_INSPECTION' AND d.inspection_resolved_at IS NULL)"),
         ARRIVED("d.status='ARRIVED'"),
         HISTORY("d.status IN ('PICKED_UP','FAILED','CANCELLED','NEEDS_INSPECTION')");
 

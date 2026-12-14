@@ -9,8 +9,11 @@
       "enum": [
         "DISCONNECTED",
         "INITIALIZING",
+        "AWAITING_HOME",
+        "CALIBRATING",
         "READY",
         "MOVING",
+        "TIMED_DONE",
         "ARRIVED",
         "FAULT",
         "E_STOP",
@@ -33,6 +36,7 @@
         "DISPATCHED",
         "ACKNOWLEDGED",
         "MOVING",
+        "TIMED_DONE",
         "ARRIVED",
         "SUCCEEDED",
         "FAILED",
@@ -47,6 +51,7 @@
         "QUEUED",
         "DISPATCHED",
         "MOVING",
+        "TIMED_DONE",
         "ARRIVED",
         "PICKED_UP",
         "FAILED",
@@ -79,6 +84,7 @@
         "SENT",
         "ACKNOWLEDGED",
         "MOVING",
+        "TIMED_DONE",
         "ARRIVED",
         "FAULT",
         "NEEDS_INSPECTION",
@@ -473,6 +479,21 @@
               "type": "null"
             }
           ]
+        },
+        "estimatedPosition": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 6
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "homeConfirmed": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -677,6 +698,21 @@
         "updatedAt": {
           "type": "string",
           "format": "date-time"
+        },
+        "estimatedPosition": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 6
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "homeConfirmed": {
+          "type": "boolean"
         }
       },
       "required": [

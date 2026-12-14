@@ -11,7 +11,7 @@
 | Agent ONLINE | verified non-revoked identity, heartbeat свежее 15 s |
 | Serial attached | serialConnected + arduinoDetected |
 | Firmware compatible | protocolVersion=1, firmwareVersion соответствует `1.0.[0-9]+`, CONVEYOR capability |
-| Conveyor observed ready | reported safe, известная position 1..6, READY/ARRIVED, нет active command |
+| Conveyor observed ready | reported safe, для TIMED_CONVEYOR нужны READY и homeConfirmed, для сенсорной платы нужны position 1..6 и READY/ARRIVED, нет active command |
 | Safe to accept MOVE | всё выше + intake unpaused + no fault + no unresolved inspection + six configured mappings; при создании дополнительно проверяется очередь |
 
 Старый heartbeat не дополняется предположениями. Telemetry не восстанавливает readiness и не продлевает agent heartbeat TTL. `connectionGeneration` увеличивается при смене serial epoch. Fault, неизвестное движение, потеря serial или смена epoch при in-flight command вызывают inspection. Fresh heartbeat не снимает persisted block автоматически.
@@ -27,8 +27,11 @@ stateDiagram-v2
   LEASED --> DISPATCHED: REST ACK / current token and epoch
   DISPATCHED --> ACKNOWLEDGED: serial ACK assertion
   ACKNOWLEDGED --> MOVING: sensor/protocol event
-  MOVING --> ARRIVED: target sensor assertion
-  DISPATCHED --> ARRIVED: valid reordered completion
+  MOVING --> TIMED_DONE: timed motor off
+  TIMED_DONE --> ARRIVED: staff confirmation
+  TIMED_DONE --> NEEDS_INSPECTION: fault or USB loss
+  MOVING --> ARRIVED: legacy target sensor assertion
+  DISPATCHED --> ARRIVED: legacy reordered completion
   DISPATCHED --> SUCCEEDED: typed STATUS / STOPPED
   LEASED --> FAILED: explicit pre-execution rejection
   LEASED --> NEEDS_INSPECTION: lost/expired lease or serial
@@ -43,7 +46,8 @@ stateDiagram-v2
 | REST ACK + current lease verifier/epoch | LEASED → DISPATCHED; subsequent ACK idempotent, без нового разрешения serial write |
 | ACKNOWLEDGED | DISPATCHED → ACKNOWLEDGED; after MOVING остаётся MOVING |
 | MOVING | MOVE DISPATCHED/ACKNOWLEDGED → MOVING |
-| ARRIVED | MOVE DISPATCHED/ACKNOWLEDGED/MOVING → ARRIVED |
+| TIMED_DONE | Только TIMED_CONVEYOR, после ACKNOWLEDGED и MOVING, обязательна station = targetStation |
+| ARRIVED | Только сенсорная плата, MOVE DISPATCHED/ACKNOWLEDGED/MOVING → ARRIVED |
 | STATUS | dispatched REQUEST_STATUS → SUCCEEDED |
 | STOPPED | dispatched REQUEST_STOP → SUCCEEDED, unresolved motion → NEEDS_INSPECTION |
 | REJECTED | LEASED/DISPATCHED → FAILED; after ACK/MOVING → NEEDS_INSPECTION |
@@ -85,8 +89,14 @@ TTL: `0 < expiresAt - occurredAt <= 1500 ms`, `occurredAt >= serverNow - 1500 ms
 
 Проверен локальный `ordering-qr-system-gateway/docs/HARDWARE_V1.md`. Enrollment, token, config, MOVE_TO lease, ACK, minimal command event, button и telemetry shapes сохранены для его strict JSON decoder.
 
-Обновлённый Gateway отправляет полный heartbeat с observations от handshake и датчиков Arduino каждые 5 секунд. Старый сокращённый heartbeat показывает доступность агента и блокирует выдачу движения. Gateway поддерживает MOVE_TO. STOP/STATUS включаются в supportedActions после реализации соответствующего typed dispatch.
+Обновлённый Gateway отправляет полный heartbeat с observations от handshake и STATUS Arduino каждые 5 секунд. Старый сокращённый heartbeat показывает доступность агента и блокирует выдачу движения. Gateway поддерживает MOVE_TO. STOP/STATUS включаются в supportedActions после реализации соответствующего typed dispatch.
 
 Legacy `stationMapping` содержит только ordinal stations и не передаёт реальные table numbers. Для tables вне 1..6 Gateway UI должен перестать подписывать ordinal slot как настоящий table number либо получить отдельный будущий contract extension. Авторитетный backend mapping и выдаваемый targetStation корректны независимо от UI label.
 
 React отправляет browser UUID в authenticated CONNECT и использует binding, lease и subscriptions по HARDWARE_EVENTS. Интеграционный тест браузера с PostgreSQL, реальным STOMP и программным Gateway подтверждает эту цепочку. Физические Arduino, COM и конвейер требуют отдельной приёмки.
+
+## Дополнение hardware.v1 для TIMED_CONVEYOR
+
+Новое поле capabilities содержит TIMED_CONVEYOR вместе с CONVEYOR и BUTTONS. Обновляйте backend и React до подключения новой прошивки. В heartbeat и DeviceView добавлены homeConfirmed и estimatedPosition. currentPosition остаётся null для конвейера по времени. AWAITING_HOME означает неизвестное положение, READY требует подтверждённую загрузку, CALIBRATING соответствует локальному тесту на паузе. Программный HOME через REST не предусмотрен.
+
+V4 сохраняет режим в hardware_commands при создании. Смена режима не даёт обойти ограничение ARRIVED. TIMED_DONE завершает моторную фазу и исключает повторную выдачу. Индексы сохраняют резерв заказа и устройства до визуального подтверждения без истечения срока ожидания оператора. Физическое прибытие хранится у доставки в arrivedAt и в аудите DELIVERY_ARRIVED. Оно не превращает расчётное положение ленты в сенсорное показание. Подтверждение `POST /api/hardware/deliveries/{id}/arrival` с `{"confirmed":true}` идемпотентно. Затем сотрудник отдельно подтверждает pickup. Подготовка HOME нужна заново перед каждым MOVE.

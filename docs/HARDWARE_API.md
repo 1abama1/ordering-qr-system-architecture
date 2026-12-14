@@ -29,11 +29,12 @@
 | GET `/api/hardware/deliveries?orderId={id}` | — | 200 DeliveryView[] | все attempts; `[]` означает NOT_REQUESTED в UI |
 | GET `/api/hardware/deliveries/eligible` | — | 200 DeliveryBoardOrder[] | завершённые заказы с активным столиком, доступные для новой попытки |
 | GET `/api/hardware/deliveries/board?view=ACTIVE` | — | 200 DeliveryBoardOrder[] | также READY, ARRIVED и HISTORY |
+| POST `/api/hardware/deliveries/{id}/arrival` | Confirmation | 200 DeliveryView | ADMIN/KITCHEN после TIMED_DONE, отдельная запись аудита |
 | POST `/api/hardware/deliveries/{id}/pickup` | Confirmation | 200 DeliveryView | только ARRIVED, не меняет kitchen status |
 
 `PairingRequest.deviceId`, если указан, означает **rotation существующего устройства**, включая recovery после revoke. Rotation живого устройства требует paused/stationary. Pairing не является credential; обменять его можно один раз. Повторная выдача секрета через GET отсутствует.
 
-DeliveryBoardOrder содержит `orderId`, текущий `tableNumber`, `completedAt` и последний `delivery` либо null. Оба списка принимают `before` (exclusive order ID) и `limit` (1…50, по умолчанию 30). Порядок записей по убыванию orderId. READY включает первый запуск и разрешённые повторы после FAILED, CANCELLED или закрытой проверки. ACTIVE показывает QUEUED, DISPATCHED, MOVING и незакрытую проверку. HISTORY показывает PICKED_UP, FAILED, CANCELLED и NEEDS_INSPECTION. Полная история попыток остаётся доступна по orderId. Готовность Gateway и mapping проверяются при создании команды.
+DeliveryBoardOrder содержит `orderId`, текущий `tableNumber`, `completedAt` и последний `delivery` либо null. Оба списка принимают `before` (exclusive order ID) и `limit` (1…50, по умолчанию 30). Порядок записей по убыванию orderId. READY включает первый запуск и разрешённые повторы после FAILED, CANCELLED или закрытой проверки. ACTIVE показывает QUEUED, DISPATCHED, MOVING, TIMED_DONE и незакрытую проверку. HISTORY показывает PICKED_UP, FAILED, CANCELLED и NEEDS_INSPECTION. Полная история попыток остаётся доступна по orderId. Готовность Gateway и mapping проверяются при создании команды.
 
 Пример начального pairing:
 
@@ -127,7 +128,7 @@ DeviceConfig имеет ровно `{contract,deviceId,stationMapping,browserSes
 }
 ```
 
-`sessionId` — serial session epoch; меняется после serial reconnect/reset, а не на каждом heartbeat. `safe` — observation от локального safety controller, не сертификат безопасности. Минимальный legacy heartbeat `{contract,deviceId?,sessionId,state,paused,simulation:false}` принимается, но очищает отсутствующие safety observations. Он показывает agent ONLINE и **не делает conveyor ready**. Firmware compatibility: protocol 1, version `1.0.<digits>`, CONVEYOR capability. Для кнопок нужны BUTTONS capability и button controller online. Без currentPosition движение запрещено.
+`sessionId` — serial session epoch; меняется после serial reconnect/reset, а не на каждом heartbeat. `safe` — observation от локального safety controller, не сертификат безопасности. Минимальный legacy heartbeat `{contract,deviceId?,sessionId,state,paused,simulation:false}` принимается, но очищает отсутствующие safety observations. Он показывает agent ONLINE и **не делает conveyor ready**. Firmware compatibility: protocol 1, version `1.0.<digits>`, CONVEYOR capability. Для кнопок нужны BUTTONS capability и button controller online. Для сенсорной платы требуется currentPosition. Для TIMED_CONVEYOR используются currentPosition=null, estimatedPosition=null, homeConfirmed=true и READY перед стартом. После отсечки приходит TIMED_DONE, homeConfirmed=false и estimatedPosition=1…6. AWAITING_HOME и локальная CALIBRATING блокируют отправку.
 
 LeasedCommand (единственный ответ, содержащий lease token):
 
@@ -147,7 +148,7 @@ ACK 204 разрешает Gateway **одну** локальную dispatch по
 {"contract":"hardware.v1","eventId":"896a8814-c2b6-4016-b0dd-d3eb290c1258","commandId":"2560e4b0-ef7b-424a-b865-8f6b3f521564","version":1,"kind":"ARRIVED","occurredAt":"2026-11-24T12:00:15Z","station":4}
 ```
 
-`station`/`errorCode` optional; supplied station обязан совпадать с target MOVE. Error code только `[A-Z0-9_]{1,64}`; произвольный exception/serial log сервер не принимает. Legacy Gateway может не присылать station, поэтому ARRIVED — доверенное protocol assertion от authenticated Gateway о sensor event, а не независимое измерение backend. ACK/HTTP успех/timeout/heartbeat ARRIVED сами по себе delivery не завершают.
+`station` обязательна для TIMED_DONE, в остальных событиях необязательна. `errorCode` optional; supplied station обязан совпадать с target MOVE. Error code только `[A-Z0-9_]{1,64}`; произвольный exception/serial log сервер не принимает. Legacy Gateway может не присылать station, поэтому ARRIVED — доверенное protocol assertion от authenticated Gateway о sensor event, а не независимое измерение backend. ACK/HTTP успех/timeout/heartbeat ARRIVED сами по себе delivery не завершают.
 
 ButtonEvent, все часы UTC:
 

@@ -49,6 +49,8 @@ class HardwareRulesTest {
                 safe,
                 position,
                 null,
+                false,
+                null,
                 true,
                 false,
                 null,

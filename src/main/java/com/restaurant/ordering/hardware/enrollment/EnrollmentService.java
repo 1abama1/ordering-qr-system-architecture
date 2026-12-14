@@ -139,7 +139,7 @@ public class EnrollmentService {
             repository
                     .sql()
                     .update(
-                            "UPDATE hardware_devices SET credential_version=?,revoked_at=NULL,last_seen_at=NULL,serial_epoch=NULL,conveyor_state='DISCONNECTED',serial_connected=false,arduino_detected=false,reported_safe=false,current_position=NULL,active_command_id=NULL,paused=true,updated_at=?,version=version+1 WHERE id=?",
+                            "UPDATE hardware_devices SET credential_version=?,revoked_at=NULL,last_seen_at=NULL,serial_epoch=NULL,conveyor_state='DISCONNECTED',serial_connected=false,arduino_detected=false,reported_safe=false,current_position=NULL,home_confirmed=false,estimated_position=NULL,active_command_id=NULL,paused=true,updated_at=?,version=version+1 WHERE id=?",
                             version,
                             now,
                             device);

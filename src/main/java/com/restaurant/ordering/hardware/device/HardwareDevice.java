@@ -21,6 +21,8 @@ public record HardwareDevice(
         Integer protocol,
         boolean reportedSafe,
         Integer position,
+        Integer estimate,
+        boolean homeConfirmed,
         UUID activeCommand,
         boolean buttonsOnline,
         boolean paused,
@@ -45,17 +47,25 @@ public record HardwareDevice(
                 && capabilities.contains("CONVEYOR");
     }
 
+    public boolean timed() {
+        return capabilities.contains("TIMED_CONVEYOR");
+    }
+
+    public boolean verifiedStart() {
+        return timed() ? homeConfirmed && state == ConveyorState.READY && position == null && estimate == null
+                       : position != null && (state == ConveyorState.READY || state == ConveyorState.ARRIVED);
+    }
+
     public boolean ready(Instant now, int seconds) {
         return online(now, seconds)
                 && serialConnected
                 && arduinoDetected
                 && compatible()
                 && reportedSafe
-                && position != null
+                && verifiedStart()
                 && activeCommand == null
                 && !paused
                 && !blocked
-                && fault == null
-                && (state == ConveyorState.READY || state == ConveyorState.ARRIVED);
+                && fault == null;
     }
 }

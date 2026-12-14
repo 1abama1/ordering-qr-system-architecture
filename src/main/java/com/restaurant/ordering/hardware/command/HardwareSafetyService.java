@@ -31,14 +31,14 @@ public class HardwareSafetyService {
         repository
                 .sql()
                 .update(
-                        "UPDATE hardware_devices SET motion_blocked=true,updated_at=?,version=version+1 WHERE id=?",
+                        "UPDATE hardware_devices SET motion_blocked=true,home_confirmed=false,estimated_position=NULL,updated_at=?,version=version+1 WHERE id=?",
                         now,
                         device);
         var commands =
                 repository
                         .sql()
                         .query(
-                                "SELECT * FROM hardware_commands WHERE device_id=? AND status IN ('LEASED','DISPATCHED','ACKNOWLEDGED','MOVING') ORDER BY id FOR UPDATE",
+                                "SELECT * FROM hardware_commands WHERE device_id=? AND status IN ('LEASED','DISPATCHED','ACKNOWLEDGED','MOVING','TIMED_DONE') ORDER BY id FOR UPDATE",
                                 repository.commandMapper(),
                                 device);
         for (var command : commands) {

@@ -74,16 +74,26 @@ public class DeviceService {
                 repository
                                 .sql()
                                 .queryForObject(
-                                        "SELECT count(*) FROM hardware_commands WHERE device_id=? AND status IN ('LEASED','DISPATCHED','ACKNOWLEDGED','MOVING')",
+                                        "SELECT count(*) FROM hardware_commands WHERE device_id=? AND status IN ('LEASED','DISPATCHED','ACKNOWLEDGED','MOVING','TIMED_DONE')",
                                         Long.class,
                                         id)
                         > 0;
+        boolean timed = heartbeat.capabilities() != null && heartbeat.capabilities().contains("TIMED_CONVEYOR");
+        boolean home = Boolean.TRUE.equals(heartbeat.homeConfirmed());
+        boolean calibration = heartbeat.state() == ConveyorState.CALIBRATING;
+        if ((timed && (heartbeat.currentPosition() != null || heartbeat.state() == ConveyorState.ARRIVED))
+                || (home && (!timed || heartbeat.state() != ConveyorState.READY || heartbeat.activeCommandId() != null))
+                || (heartbeat.estimatedPosition() != null && (!timed || heartbeat.state() != ConveyorState.TIMED_DONE))
+                || (!timed && Set.of(ConveyorState.TIMED_DONE, ConveyorState.AWAITING_HOME).contains(heartbeat.state())))
+            throw ApiException.badRequest("INVALID_REQUEST", "Inconsistent positioning observations");
+        if (calibration && (!timed || !heartbeat.paused() || heartbeat.activeCommandId() == null || unresolved))
+            safety.inspect(id, "UNOWNED_MOTION");
         boolean fault =
                 Set.of(ConveyorState.FAULT, ConveyorState.E_STOP, ConveyorState.NEEDS_INSPECTION)
                         .contains(heartbeat.state());
         if (fault
                 || unresolved
-                        && (changed
+                        && (changed || timed != previous.timed()
                                 || !Boolean.TRUE.equals(heartbeat.serialConnected())
                                 || !Boolean.TRUE.equals(heartbeat.arduinoDetected())))
             safety.inspect(id, fault ? "CONVEYOR_FAULT" : "SERIAL_SESSION_CHANGED");
@@ -113,8 +123,10 @@ public class DeviceService {
                 .update(
                         """
             UPDATE hardware_devices SET last_seen_at=?,serial_epoch=?,connection_generation=connection_generation+?,
-            conveyor_state=?,serial_connected=?,arduino_detected=?,firmware_version=?,protocol_version=?,reported_safe=?,
-            current_position=?,active_command_id=?,button_controller_online=?,paused=?,fault_code=?,capabilities=?::jsonb,
+            conveyor_state=?,serial_connected=?,arduino_detected=?,firmware_version=?,protocol_version=?,
+            reported_safe=? AND NOT EXISTS (SELECT 1 FROM hardware_commands c
+                WHERE c.device_id=hardware_devices.id AND c.status='TIMED_DONE'),
+            current_position=?,estimated_position=?,home_confirmed=?,active_command_id=?,button_controller_online=?,paused=?,fault_code=?,capabilities=?::jsonb,
             supported_actions=?::jsonb,last_state=?::jsonb,updated_at=?,version=version+1 WHERE id=?
             """,
                         now,
@@ -127,6 +139,8 @@ public class DeviceService {
                         heartbeat.protocolVersion(),
                         heartbeat.full() && Boolean.TRUE.equals(heartbeat.safe()),
                         heartbeat.currentPosition(),
+                        heartbeat.estimatedPosition(),
+                        home,
                         heartbeat.activeCommandId(),
                         Boolean.TRUE.equals(heartbeat.buttonControllerOnline()),
                         heartbeat.paused(),
@@ -215,7 +229,7 @@ public class DeviceService {
                         && d.arduinoDetected()
                         && d.compatible()
                         && d.reportedSafe()
-                        && d.position() != null
+                        && d.verifiedStart()
                         && d.activeCommand() == null
                         && (d.state() == ConveyorState.READY || d.state() == ConveyorState.ARRIVED);
         return new DeviceView(
@@ -234,6 +248,8 @@ public class DeviceService {
                 physical,
                 d.ready(now, properties.getOfflineSeconds()) && mappings.size() == 6,
                 d.position(),
+                online && d.serialConnected() && d.arduinoDetected() ? d.estimate() : null,
+                online && d.homeConfirmed() && d.serialConnected() && d.arduinoDetected(),
                 d.activeCommand(),
                 d.buttonsOnline(),
                 d.paused(),
@@ -257,7 +273,7 @@ public class DeviceService {
         if (repository
                         .sql()
                         .queryForObject(
-                                "SELECT count(*) FROM hardware_commands WHERE device_id=? AND status IN ('QUEUED','LEASED','DISPATCHED','ACKNOWLEDGED','MOVING')",
+                                "SELECT count(*) FROM hardware_commands WHERE device_id=? AND status IN ('QUEUED','LEASED','DISPATCHED','ACKNOWLEDGED','MOVING','TIMED_DONE')",
                                 Long.class,
                                 id)
                 > 0)
@@ -310,17 +326,17 @@ public class DeviceService {
                 || !d.arduinoDetected()
                 || !d.compatible()
                 || !d.reportedSafe()
-                || d.position() == null
+                || !d.verifiedStart() || d.fault() != null
                 || d.activeCommand() != null
                 || !d.paused()
                 || !(d.state() == ConveyorState.READY || d.state() == ConveyorState.ARRIVED))
             throw ApiException.conflict(
                     "DEVICE_NOT_READY",
-                    "Inspection needs fresh stationary sensors, compatible firmware, released fault and paused intake");
+                    "Inspection needs a fresh verified start, compatible firmware, released fault and paused intake");
         if (repository
                         .sql()
                         .queryForObject(
-                                "SELECT count(*) FROM hardware_commands WHERE device_id=? AND status IN ('LEASED','DISPATCHED','ACKNOWLEDGED','MOVING')",
+                                "SELECT count(*) FROM hardware_commands WHERE device_id=? AND status IN ('LEASED','DISPATCHED','ACKNOWLEDGED','MOVING','TIMED_DONE')",
                                 Long.class,
                                 id)
                 > 0)

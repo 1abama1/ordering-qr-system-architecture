@@ -156,6 +156,12 @@ public class HardwareController {
         return board.list(view, before, limit);
     }
 
+    @PostMapping("/deliveries/{id}/arrival")
+    public DeliveryView arrival(
+            Principal staff, @PathVariable UUID id, @Valid @RequestBody Confirmation confirmation) {
+        return deliveries.arrival(id, staff.getName());
+    }
+
     @PostMapping("/deliveries/{id}/pickup")
     public DeliveryView pickup(
             Principal staff, @PathVariable UUID id, @Valid @RequestBody Confirmation confirmation) {

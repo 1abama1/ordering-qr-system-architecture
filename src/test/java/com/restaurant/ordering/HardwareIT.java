@@ -1378,6 +1378,81 @@ class HardwareIT {
     }
 
     @Test
+    void usbLossAfterTimerRequiresInspectionInsteadOfArrival() {
+        var timed = new HashMap<String, Object>();
+        timed.put("currentPosition", null);
+        timed.put("homeConfirmed", true);
+        timed.put("capabilities", List.of("BUTTONS", "CONVEYOR", "TIMED_CONVEYOR"));
+        heartbeat(gateway, timed);
+        var id = create(order(true));
+        ack(id, lease().path("leaseToken").asText());
+        event(id, "ACKNOWLEDGED");
+        event(id, "MOVING");
+        var done = new HashMap<>(eventBody(id, UUID.randomUUID(), "TIMED_DONE"));
+        done.put("station", 4);
+        call(HttpMethod.POST, "/api/device/commands/" + id + "/events", done, gateway.token());
+        assertThat(state(id)).isEqualTo("TIMED_DONE");
+        heartbeat(gateway, timed);
+        var status = call(HttpMethod.GET, "/api/hardware/devices/" + gateway.id(), null, kitchen);
+        assertThat(status.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(status.getBody().path("safeToAcceptCommands").asBoolean()).isFalse();
+        heartbeat(gateway, Map.of("state", "DISCONNECTED", "serialConnected", false, "arduinoDetected", false));
+        assertThat(state(id)).isEqualTo("NEEDS_INSPECTION");
+    }
+
+    @Test
+    void timedRunRequiresHomeThenOperatorAndSeparatePickup() {
+        var changes = new HashMap<String, Object>();
+        changes.put("currentPosition", null);
+        changes.put("capabilities", List.of("BUTTONS", "CONVEYOR", "TIMED_CONVEYOR"));
+        heartbeat(gateway, changes);
+        long order = order(true);
+        var request = new HashMap<>(move(order, UUID.randomUUID()));
+        request.remove("deviceId"); // exercise automatic SQL selection
+        assertThat(call(HttpMethod.POST, "/api/hardware/commands", request, kitchen).getStatusCode())
+                .isEqualTo(HttpStatus.CONFLICT);
+        changes.put("homeConfirmed", true);
+        heartbeat(gateway, changes);
+        var created = call(HttpMethod.POST, "/api/hardware/commands", request, kitchen);
+        assertThat(created.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        var command = UUID.fromString(created.getBody().path("commandId").asText());
+        var leased = lease();
+        assertThat(leased.path("targetStation").asInt()).isEqualTo(4);
+        ack(command, leased.path("leaseToken").asText());
+        event(command, "ACKNOWLEDGED");
+        event(command, "MOVING");
+        var path = "/api/device/commands/" + command + "/events";
+        assertThat(call(HttpMethod.POST, path, eventBody(command, UUID.randomUUID(), "ARRIVED"),
+                gateway.token()).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        var result = new HashMap<>(eventBody(command, UUID.randomUUID(), "TIMED_DONE"));
+        result.put("station", 5);
+        assertThat(call(HttpMethod.POST, path, result, gateway.token()).getStatusCode())
+                .isEqualTo(HttpStatus.CONFLICT);
+        result.put("station", 4);
+        for (int i = 0; i < 2; i++)
+            assertThat(call(HttpMethod.POST, path, result, gateway.token()).getStatusCode())
+                    .isEqualTo(HttpStatus.NO_CONTENT);
+        assertThat(state(command)).isEqualTo("TIMED_DONE");
+        var active = call(HttpMethod.GET, "/api/hardware/deliveries/board?view=ACTIVE&limit=1", null, kitchen)
+                .getBody().get(0).path("delivery");
+        assertThat(active.path("state").asText()).isEqualTo("TIMED_DONE");
+        assertThat(active.path("arrivedAt").isNull()).isTrue();
+        String url = "/api/hardware/deliveries/" + active.path("deliveryId").asText();
+        var yes = Map.of("confirmed", true);
+        assertThat(call(HttpMethod.POST, url + "/pickup", yes, kitchen).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(call(HttpMethod.POST, url + "/arrival", Map.of("confirmed", false), kitchen)
+                .getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        for (int i = 0; i < 2; i++)
+            assertThat(call(HttpMethod.POST, url + "/arrival", yes, kitchen).getBody().path("state").asText())
+                    .isEqualTo("ARRIVED");
+        assertThat(state(command)).isEqualTo("ARRIVED");
+        assertThat(call(HttpMethod.POST, url + "/pickup", yes, kitchen).getBody().path("state").asText())
+                .isEqualTo("PICKED_UP");
+        assertThat(call(HttpMethod.POST, "/api/hardware/commands", move(order(true), UUID.randomUUID()), kitchen)
+                .getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+    }
+
+    @Test
     void unknownSensorPositionBlocksMotion() {
         var body = new HashMap<String, Object>();
         body.put("currentPosition", null);

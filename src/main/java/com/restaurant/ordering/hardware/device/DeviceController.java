@@ -21,6 +21,7 @@ import org.springframework.web.context.request.async.DeferredResult;
 
 import java.util.UUID;
 
+@lombok.extern.slf4j.Slf4j
 @RestController
 @RequestMapping("/api/device")
 @RequiredArgsConstructor
@@ -49,8 +50,9 @@ public class DeviceController {
 
     @GetMapping("/config")
     @SecurityRequirement(name = "deviceBearerAuth")
-    public DeviceConfig config(DeviceAuthentication device) {
-        return devices.config(device.deviceId());
+    public DeviceConfig config(DeviceAuthentication device,
+            @RequestHeader(name = "X-Dastor-Table-Numbers", defaultValue = "0") String tables) {
+        return devices.config(device.deviceId(), "1".equals(tables));
     }
 
     @PostMapping("/heartbeat")
@@ -96,7 +98,13 @@ public class DeviceController {
     @PostMapping("/buttons/events")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @SecurityRequirement(name = "deviceBearerAuth")
-    public void button(DeviceAuthentication device, @Valid @RequestBody ButtonEvent body) {
+    public void button(DeviceAuthentication device, @Valid @RequestBody ButtonEvent body,
+            jakarta.servlet.http.HttpServletRequest request) {
+        long start = System.nanoTime();
         input.accept(device.deviceId(), body);
+        if (request.getAttribute("buttonStart") instanceof Long received)
+            log.debug("BTN id={} seq={} authAndDecodeUs={} transactionUs={}",
+                    body.eventId(), body.seq(), (start - received) / 1000,
+                    (System.nanoTime() - start) / 1000);
     }
 }

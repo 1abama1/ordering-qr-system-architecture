@@ -19,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.*;
 import java.util.*;
 
+@lombok.extern.slf4j.Slf4j
 @Service
 @RequiredArgsConstructor
 public class HardwareInputService {
@@ -33,11 +34,13 @@ public class HardwareInputService {
 
     @Transactional
     public void accept(UUID deviceId, ButtonEvent event) {
+        long start = System.nanoTime();
         DeviceService.identity(deviceId, event.deviceId());
         DeviceService.uuid(event.eventId());
         DeviceService.uuid(event.sessionId());
         limits.check("buttons:" + deviceId, 6000);
         var d = repository.device(deviceId, true);
+        long locked = System.nanoTime();
         Instant now = clock.instant();
         metrics.counter("hardware_button_events").increment();
         if (!d.online(now, properties.getOfflineSeconds())
@@ -56,53 +59,50 @@ public class HardwareInputService {
             drop(deviceId, "epoch_mismatch");
             return;
         }
-        var cursor =
-                repository
-                        .sql()
-                        .queryForList(
-                                "SELECT * FROM hardware_input_cursors WHERE device_id=? FOR UPDATE",
-                                deviceId);
-        if (cursor.isEmpty()
-                || !event.sessionId().equals(cursor.getFirst().get("serial_epoch"))
-                || event.seq() <= ((Number) cursor.getFirst().get("last_seq")).longValue()) {
-            drop(deviceId, "duplicate");
-            return;
-        }
-        // Consume even expired sequence numbers: a later timestamp must not revive old input.
-        repository
-                .sql()
-                .update(
-                        "UPDATE hardware_input_cursors SET last_seq=? WHERE device_id=?",
-                        event.seq(),
-                        deviceId);
         Duration lifetime = Duration.between(event.occurredAt(), event.expiresAt());
-        if (!event.expiresAt().isAfter(now)
+        boolean expired = !event.expiresAt().isAfter(now)
                 || event.occurredAt().isAfter(now.plusMillis(250))
                 || lifetime.isNegative()
                 || lifetime.isZero()
                 || lifetime.compareTo(Duration.ofMillis(properties.getButtonTtlMillis())) > 0
-                || event.occurredAt().isBefore(now.minusMillis(properties.getButtonTtlMillis()))) {
+                || event.occurredAt().isBefore(now.minusMillis(properties.getButtonTtlMillis()));
+        // Retain device -> cursor lock order. Consume expired/duplicate edges without
+        // mutating the pressed set. Older sequence numbers never advance the cursor.
+        String button = event.button().name();
+        boolean press = event.edge() == Edge.PRESS;
+        var consumed = repository.sql().query(
+                """
+                WITH prior AS (
+                    SELECT device_id, jsonb_exists(pressed_buttons, ?) AS held
+                    FROM hardware_input_cursors
+                    WHERE device_id=? AND serial_epoch=? AND last_seq<?
+                    FOR UPDATE
+                )
+                UPDATE hardware_input_cursors c
+                SET last_seq=?, pressed_buttons=CASE
+                    WHEN ? OR prior.held=? THEN c.pressed_buttons
+                    WHEN ? THEN c.pressed_buttons || jsonb_build_array(CAST(? AS text))
+                    ELSE c.pressed_buttons - CAST(? AS text)
+                END
+                FROM prior WHERE c.device_id=prior.device_id
+                RETURNING prior.held
+                """,
+                (row, n) -> row.getBoolean(1),
+                button, deviceId, event.sessionId(), event.seq(), event.seq(),
+                expired, press, press, button, button);
+        if (consumed.isEmpty()) {
+            drop(deviceId, "duplicate");
+            return;
+        }
+        if (expired) {
             drop(deviceId, "expired");
             return;
         }
-        var pressed =
-                new HashSet<>(
-                        repository.strings(cursor.getFirst().get("pressed_buttons").toString()));
-        boolean changed =
-                event.edge() == Edge.PRESS
-                        ? pressed.add(event.button().name())
-                        : pressed.remove(event.button().name());
-        repository
-                .sql()
-                .update(
-                        "UPDATE hardware_input_cursors SET last_seq=?,pressed_buttons=?::jsonb WHERE device_id=?",
-                        event.seq(),
-                        repository.json(pressed.stream().sorted().toList()),
-                        deviceId);
-        if (!changed) {
+        if (consumed.getFirst() == press) {
             drop(deviceId, "duplicate_edge");
             return;
         }
+        long cursorUpdated = System.nanoTime();
         var bound = controls.active(deviceId);
         if (bound.isEmpty()) {
             drop(deviceId, "unbound");
@@ -124,7 +124,11 @@ public class HardwareInputService {
                 .update(
                         "UPDATE hardware_devices SET button_accepted=button_accepted+1 WHERE id=?",
                         deviceId);
+        log.debug("BTN id={} seq={} identityAndLockUs={} validationAndCursorUs={} bindingAndCounterUs={}",
+                event.eventId(), event.seq(), (locked - start) / 1000,
+                (cursorUpdated - locked) / 1000, (System.nanoTime() - cursorUpdated) / 1000);
         realtime.input(
+                event.eventId(),
                 deviceId,
                 binding.controlSessionId(),
                 new InputPayload(

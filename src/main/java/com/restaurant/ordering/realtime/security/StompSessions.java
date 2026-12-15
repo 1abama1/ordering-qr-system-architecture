@@ -59,6 +59,10 @@ public class StompSessions {
         return candidates.size() == 1 ? Optional.of(candidates.getFirst()) : Optional.empty();
     }
 
+    public boolean matchesOwner(String session, UUID client, String owner) {
+        return client.equals(clients.get(session)) && username(session).filter(owner::equals).isPresent();
+    }
+
     public boolean matches(String session, UUID client, long staffId, HardwareSql sql) {
         if (!client.equals(clients.get(session))) return false;
         var name = username(session);

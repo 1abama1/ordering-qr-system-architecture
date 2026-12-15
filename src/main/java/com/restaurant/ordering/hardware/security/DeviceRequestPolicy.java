@@ -74,6 +74,8 @@ public class DeviceRequestPolicy extends OncePerRequestFilter {
                         request);
                 return;
             }
+            if (path.equals("/api/device/buttons/events"))
+                request.setAttribute("buttonStart", System.nanoTime());
             chain.doFilter(request, response);
         } catch (ApiException e) {
             response.setHeader("Retry-After", "60");

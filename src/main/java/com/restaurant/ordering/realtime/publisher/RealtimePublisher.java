@@ -19,14 +19,17 @@ import java.util.concurrent.Executor;
 public class RealtimePublisher {
     private final SimpMessagingTemplate messaging;
     private final Executor executor;
+    private final Executor buttonExecutor;
     private final MeterRegistry metrics;
 
     public RealtimePublisher(
             SimpMessagingTemplate messaging,
             @Qualifier("realtimeExecutor") Executor executor,
+            @Qualifier("buttonExecutor") Executor buttonExecutor,
             MeterRegistry metrics) {
         this.messaging = messaging;
         this.executor = executor;
+        this.buttonExecutor = buttonExecutor;
         this.metrics = metrics;
         this.messaging.setSendTimeout(1000);
     }
@@ -35,8 +38,11 @@ public class RealtimePublisher {
     public void afterCommit(OutboundEvent event) {
         var context = MDC.getCopyOfContextMap();
         try {
-            executor.execute(
+            long queued = System.nanoTime();
+            var publisher = event.expiresAt() == null ? executor : buttonExecutor;
+            publisher.execute(
                     () -> {
+                        long started = System.nanoTime();
                         if (context != null) MDC.setContextMap(context);
                         try {
                             if (event.expiresAt() != null
@@ -56,6 +62,11 @@ public class RealtimePublisher {
                                         event.payload(),
                                         headers.getMessageHeaders());
                             }
+                            if (event.payload() instanceof com.restaurant.ordering.hardware.contract.HardwareDtos.HardwareEvent hardware
+                                    && hardware.payload() instanceof com.restaurant.ordering.hardware.contract.HardwareDtos.InputPayload input)
+                                log.debug("BTN id={} seq={} queueUs={} publishUs={}",
+                                        hardware.eventId(), input.seq(), (started - queued) / 1000,
+                                        (System.nanoTime() - started) / 1000);
                             metrics.counter("ordering.realtime.published").increment();
                         } catch (Exception e) {
                             failed(event, e);

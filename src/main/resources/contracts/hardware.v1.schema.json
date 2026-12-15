@@ -278,6 +278,13 @@
           "type": "string",
           "format": "uuid"
         },
+        "tableNumbers": {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 1 },
+          "minItems": 6,
+          "maxItems": 6,
+          "uniqueItems": true
+        },
         "stationMapping": {
           "type": "array",
           "items": {

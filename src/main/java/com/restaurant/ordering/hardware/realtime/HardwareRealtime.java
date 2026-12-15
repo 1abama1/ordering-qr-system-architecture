@@ -53,16 +53,20 @@ public class HardwareRealtime {
                         command.status().name()));
     }
 
-    public void input(UUID device, UUID control, InputPayload payload) {
-        publish(CONTROL + control, "BUTTON_INPUT", device, payload);
+    public void input(UUID eventId, UUID device, UUID control, InputPayload payload) {
+        publish(eventId, CONTROL + control, "BUTTON_INPUT", device, payload);
     }
 
     private void publish(String destination, String type, UUID device, Object payload) {
+        publish(UUID.randomUUID(), destination, type, device, payload);
+    }
+
+    private void publish(UUID eventId, String destination, String type, UUID device, Object payload) {
         events.publishEvent(
                 new OutboundEvent(
                         destination,
                         new HardwareEvent(
-                                UUID.randomUUID(), type, clock.instant(), device, 1, payload),
+                                eventId, type, clock.instant(), device, 1, payload),
                         payload instanceof InputPayload input ? input.expiresAt() : null));
     }
 }

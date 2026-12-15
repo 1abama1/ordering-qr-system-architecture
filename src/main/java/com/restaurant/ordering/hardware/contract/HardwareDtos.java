@@ -70,6 +70,8 @@ public final class HardwareDtos {
             String contract,
             UUID deviceId,
             List<Integer> stationMapping,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+            List<Integer> tableNumbers,
             UUID browserSessionId,
             Instant browserSessionExpiresAt) {}
 

@@ -147,15 +147,33 @@ public class ControlSessionService implements HardwareSessionAccess {
     }
 
     public Optional<ControlSession> active(UUID device) {
-        return repository
-                .sql()
-                .query(
-                        "SELECT * FROM hardware_control_sessions WHERE device_id=? AND ended_at IS NULL AND expires_at>?",
-                        mapper(),
-                        device,
-                        clock.instant())
+        return activeBinding(device, null);
+    }
+
+    // Fetch the live staff identity with the binding on both sides of publication.
+    // The only variable SQL fragment selects one of two indexed UUID columns.
+    private Optional<ControlSession> activeBinding(UUID device, UUID sessionId) {
+        String key = device != null ? "c.device_id" : "c.id";
+        return repository.sql().query(
+                        """
+                        SELECT c.*, u.username AS owner_name
+                        FROM hardware_control_sessions c JOIN staff_users u ON u.id=c.staff_user_id
+                        WHERE c.ended_at IS NULL AND c.expires_at>?
+                          AND u.enabled AND u.role IN ('ADMIN','KITCHEN') AND
+                        """ + key + "=?",
+                        (row, n) -> {
+                            var control = mapper().mapRow(row, n);
+                            return Map.entry(control, row.getString("owner_name"));
+                        },
+                        clock.instant(), device != null ? device : sessionId)
                 .stream()
-                .filter(this::live)
+                .filter(entry -> {
+                    var control = entry.getKey();
+                    return control.expiresAt().isAfter(clock.instant())
+                            && sessions.matchesOwner(control.boundWebSocketSessionId(),
+                                    control.browserClientInstanceId(), entry.getValue());
+                })
+                .map(Map.Entry::getKey)
                 .findFirst();
     }
 
@@ -173,18 +191,10 @@ public class ControlSessionService implements HardwareSessionAccess {
         if (!(principal instanceof JwtAuthenticationToken token)
                 || token.getToken().getExpiresAt() == null
                 || !token.getToken().getExpiresAt().isAfter(clock.instant())) return false;
-        var controls =
-                repository
-                        .sql()
-                        .query(
-                                "SELECT * FROM hardware_control_sessions WHERE id=? AND ended_at IS NULL AND expires_at>?",
-                                mapper(),
-                                id,
-                                clock.instant());
-        if (controls.isEmpty()) return false;
-        var control = controls.getFirst();
+        var binding = activeBinding(null, id);
+        if (binding.isEmpty()) return false;
+        var control = binding.get();
         return control.boundWebSocketSessionId().equals(ws)
-                && live(control)
                 && sessions.username(ws).filter(principal.getName()::equals).isPresent();
     }
 

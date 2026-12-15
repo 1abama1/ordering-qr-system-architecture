@@ -177,7 +177,7 @@ public class DeviceService {
     }
 
     @Transactional(readOnly = true)
-    public DeviceConfig config(UUID id) {
+    public DeviceConfig config(UUID id, boolean includeTables) {
         repository.device(id, false);
         var binding = controls.active(id);
         var mapping = repository.mappings(id);
@@ -189,6 +189,8 @@ public class DeviceService {
                 "hardware.v1",
                 id,
                 stations,
+                includeTables && mapping.size() == 6
+                        ? mapping.stream().map(Mapping::tableNumber).toList() : null,
                 binding.map(ControlSession::controlSessionId).orElse(null),
                 binding.map(ControlSession::expiresAt).orElse(null));
     }

@@ -93,6 +93,7 @@ public class HardwareRepository {
                         r.getBoolean("motion_blocked"),
                         r.getLong("button_accepted"),
                         r.getLong("button_dropped"),
+                        r.getString("last_button_drop_reason"),
                         time(r, "updated_at"));
     }
 

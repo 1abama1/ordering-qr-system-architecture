@@ -59,6 +59,7 @@ class HardwareRulesTest {
                 false,
                 0,
                 0,
+                null,
                 NOW);
     }
 

@@ -32,6 +32,7 @@ public record HardwareDevice(
         boolean blocked,
         long accepted,
         long dropped,
+        String lastButtonDropReason,
         Instant updatedAt) {
     public boolean online(Instant now, int seconds) {
         return revokedAt == null

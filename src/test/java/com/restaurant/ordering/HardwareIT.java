@@ -1063,7 +1063,13 @@ class HardwareIT {
     @Test
     void staleUnboundAndClosedBrowserInputsAreNotReplayed() throws Exception {
         var unbound = button(null, 1, "UP", "PRESS");
-        call(HttpMethod.POST, "/api/device/buttons/events", unbound, gateway.token());
+        assertThat(call(HttpMethod.POST, "/api/device/buttons/events", unbound, gateway.token())
+                .getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+        var dropped = call(HttpMethod.GET, "/api/hardware/devices/" + gateway.id(), null, kitchen)
+                .getBody();
+        assertThat(dropped.path("lastButtonDropReason").asText()).isEqualTo("unbound");
+        assertThat(dropped.path("buttonAccepted").asLong()).isZero();
+        assertThat(dropped.path("buttonDropped").asLong()).isEqualTo(1);
         UUID old;
         try (var socket = new Socket(kitchen, UUID.randomUUID())) {
             old = bind(socket, kitchen);
@@ -1072,6 +1078,8 @@ class HardwareIT {
             stale.put("occurredAt", Instant.now().minusSeconds(4).toString());
             stale.put("expiresAt", Instant.now().minusSeconds(3).toString());
             call(HttpMethod.POST, "/api/device/buttons/events", stale, gateway.token());
+            assertThat(call(HttpMethod.GET, "/api/hardware/devices/" + gateway.id(), null, kitchen)
+                    .getBody().path("lastButtonDropReason").asText()).isEqualTo("expired");
             assertThat(socket.events.poll(250, TimeUnit.MILLISECONDS)).isNull();
         }
         try (var fresh = new Socket(kitchen, UUID.randomUUID())) {
@@ -1094,6 +1102,8 @@ class HardwareIT {
                     "/api/device/buttons/events",
                     button(old, 3, "NO", "PRESS"),
                     gateway.token());
+            assertThat(call(HttpMethod.GET, "/api/hardware/devices/" + gateway.id(), null, kitchen)
+                    .getBody().path("lastButtonDropReason").asText()).isEqualTo("binding_mismatch");
             assertThat(fresh.events.poll(250, TimeUnit.MILLISECONDS)).isNull();
         }
     }

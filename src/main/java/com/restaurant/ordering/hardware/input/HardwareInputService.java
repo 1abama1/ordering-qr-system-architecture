@@ -48,9 +48,12 @@ public class HardwareInputService {
                 || d.protocol() != 1
                 || d.firmware() == null
                 || !d.firmware().matches("1\\.0\\.[0-9]+")
-                || !d.capabilities().contains("BUTTONS")
-                || !event.sessionId().equals(d.epoch())) {
+                || !d.capabilities().contains("BUTTONS")) {
             drop(deviceId, "inactive_device");
+            return;
+        }
+        if (!event.sessionId().equals(d.epoch())) {
+            drop(deviceId, "epoch_mismatch");
             return;
         }
         var cursor =
@@ -101,12 +104,19 @@ public class HardwareInputService {
             return;
         }
         var bound = controls.active(deviceId);
-        if (bound.isEmpty()
-                || !bound.get().controlSessionId().equals(event.browserSessionId())
-                || !sessions.subscribed(
-                        bound.get().boundWebSocketSessionId(),
-                        HardwareRealtime.CONTROL + bound.get().controlSessionId())) {
+        if (bound.isEmpty()) {
             drop(deviceId, "unbound");
+            return;
+        }
+        var binding = bound.get();
+        if (!binding.controlSessionId().equals(event.browserSessionId())) {
+            drop(deviceId, "binding_mismatch");
+            return;
+        }
+        if (!sessions.subscribed(
+                binding.boundWebSocketSessionId(),
+                HardwareRealtime.CONTROL + binding.controlSessionId())) {
+            drop(deviceId, "no_subscription");
             return;
         }
         repository
@@ -114,7 +124,6 @@ public class HardwareInputService {
                 .update(
                         "UPDATE hardware_devices SET button_accepted=button_accepted+1 WHERE id=?",
                         deviceId);
-        var binding = bound.get();
         realtime.input(
                 deviceId,
                 binding.controlSessionId(),
@@ -131,7 +140,8 @@ public class HardwareInputService {
         repository
                 .sql()
                 .update(
-                        "UPDATE hardware_devices SET button_dropped=button_dropped+1 WHERE id=?",
+                        "UPDATE hardware_devices SET button_dropped=button_dropped+1,last_button_drop_reason=? WHERE id=?",
+                        reason,
                         id);
         metrics.counter("hardware_button_dropped", "reason", reason).increment();
     }

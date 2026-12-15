@@ -262,6 +262,7 @@ public class DeviceService {
                 mappings,
                 d.accepted(),
                 d.dropped(),
+                d.lastButtonDropReason(),
                 d.updatedAt());
     }
 

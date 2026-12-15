@@ -144,6 +144,7 @@ public final class HardwareDtos {
             List<Mapping> mappings,
             long buttonAccepted,
             long buttonDropped,
+            String lastButtonDropReason,
             Instant updatedAt) {}
 
     @Schema(name = "HardwareV1CreateCommand")

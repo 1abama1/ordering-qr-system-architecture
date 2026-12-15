@@ -998,6 +998,15 @@ class HardwareIT {
 
     @Test
     void physicalButtonsGoOnlyToExactBoundSessionAndDuplicatesDrop() throws Exception {
+        var observation = new HashMap<String, Object>();
+        observation.put("state", "E_STOP");
+        observation.put("currentPosition", null);
+        observation.put("capabilities", List.of("BUTTONS"));
+        observation.put("supportedActions", List.of());
+        observation.put("faultCode", "E_STOP");
+        observation.put("paused", true);
+        observation.put("safe", false);
+        heartbeat(gateway, observation);
         try (var bound = new Socket(kitchen, UUID.randomUUID());
                 var other = new Socket(kitchen, UUID.randomUUID())) {
             UUID id = bind(bound, kitchen);
